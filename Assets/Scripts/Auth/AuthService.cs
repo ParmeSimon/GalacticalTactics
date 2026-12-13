@@ -1,0 +1,147 @@
+using System;
+using System.Text;
+using AppleAuth;
+using AppleAuth.Enums;
+using AppleAuth.Extensions;
+using AppleAuth.Interfaces;
+using AppleAuth.Native;
+using UnityEngine;
+
+namespace GalacticTactics.Auth
+{
+    /// <summary>
+    /// Connexion du joueur avec « Se connecter avec Apple ».
+    /// L'identifiant Apple (stable pour ce développeur) est gardé sur l'appareil ; au lancement, on vérifie
+    /// auprès d'Apple qu'il est toujours valide. Il n'existe pas de « déconnexion » côté Apple :
+    /// se déconnecter efface simplement l'identifiant local.
+    ///
+    /// Hors des appareils Apple (éditeur Windows, builds de test), la connexion est simulée
+    /// pour pouvoir développer le jeu.
+    /// </summary>
+    public class AuthService : MonoBehaviour
+    {
+        const string UserIdKey = "auth.apple.userId";
+        const string NameKey = "auth.apple.name";
+
+        public static AuthService Instance { get; private set; }
+
+        /// <summary>Identifiant du joueur connecté (null si personne).</summary>
+        public string UserId => PlayerPrefs.GetString(UserIdKey, null) is { Length: > 0 } id ? id : null;
+        public string DisplayName => PlayerPrefs.GetString(NameKey, "");
+        public bool IsSignedIn => UserId != null;
+
+        /// <summary>Vrai si la vraie connexion Apple est disponible (iPhone, iPad, Mac).</summary>
+        public bool IsAppleAvailable => apple != null;
+
+        /// <summary>Appelé quand la connexion est perdue (identifiant révoqué dans les réglages de l'iPhone).</summary>
+        public event Action SignedOut;
+
+        /// <summary>Toucher sur le bouton natif d'Apple (message envoyé par le plugin iOS).</summary>
+        public event Action AppleButtonPressed;
+
+        // Appelé par UnitySendMessage depuis GTAppleSignInButton.mm : ne pas renommer.
+        void OnAppleButtonPressed(string _) => AppleButtonPressed?.Invoke();
+
+        IAppleAuthManager apple;
+
+        public static AuthService Create()
+        {
+            var go = new GameObject("AuthService");
+            DontDestroyOnLoad(go);
+            Instance = go.AddComponent<AuthService>();
+            return Instance;
+        }
+
+        void Awake()
+        {
+            if (!AppleAuthManager.IsCurrentPlatformSupported) return;
+            apple = new AppleAuthManager(new PayloadDeserializer());
+            // L'utilisateur peut retirer l'accès au jeu depuis Réglages > Identifiant Apple.
+            apple.SetCredentialsRevokedCallback(_ => SignOut());
+        }
+
+        void Update() => apple?.Update(); // exécute les réponses d'Apple dans la boucle de Unity
+
+        /// <summary>
+        /// Vérifie au lancement que l'identifiant enregistré est toujours accepté par Apple.
+        /// Sans réseau, Apple répond quand même (état mis en cache) ; en cas d'erreur, on garde le joueur connecté.
+        /// </summary>
+        public void VerifyStoredCredential(Action<bool> done)
+        {
+            var id = UserId;
+            if (id == null) { done(false); return; }
+            if (apple == null) { done(true); return; }
+
+            apple.GetCredentialState(id,
+                state =>
+                {
+                    bool ok = state == CredentialState.Authorized;
+                    if (!ok) ClearLocal();
+                    done(ok);
+                },
+                error =>
+                {
+                    Debug.LogWarning($"Vérification Apple impossible : {error.GetAuthorizationErrorCode()}");
+                    done(true);
+                });
+        }
+
+        /// <summary>Ouvre la fenêtre système « Se connecter avec Apple ». done(succès, message d'erreur).</summary>
+        public void SignInWithApple(Action<bool, string> done)
+        {
+            if (apple == null)
+            {
+                // Développement (Windows / éditeur) : connexion simulée.
+                Store("dev-" + SystemInfo.deviceUniqueIdentifier, "Développeur");
+                done(true, null);
+                return;
+            }
+
+            var args = new AppleAuthLoginArgs(LoginOptions.IncludeFullName);
+            apple.LoginWithAppleId(args,
+                credential =>
+                {
+                    if (credential is IAppleIDCredential c)
+                    {
+                        // Le nom n'est fourni qu'à la toute première connexion : on le garde s'il arrive.
+                        string name = c.FullName?.GivenName;
+                        Store(c.User, string.IsNullOrEmpty(name) ? DisplayName : name);
+                        if (c.IdentityToken != null)
+                            LastIdentityToken = Encoding.UTF8.GetString(c.IdentityToken);
+                        done(true, null);
+                    }
+                    else done(false, "Réponse d'Apple inattendue.");
+                },
+                error =>
+                {
+                    var code = error.GetAuthorizationErrorCode();
+                    done(false, code == AuthorizationErrorCode.Canceled ? null : "La connexion a échoué. Réessayez.");
+                });
+        }
+
+        /// <summary>
+        /// Jeton d'identité de la dernière connexion (à envoyer à un serveur pour la sauvegarde en ligne, plus tard).
+        /// </summary>
+        public string LastIdentityToken { get; private set; }
+
+        public void SignOut()
+        {
+            ClearLocal();
+            SignedOut?.Invoke();
+        }
+
+        void Store(string userId, string name)
+        {
+            PlayerPrefs.SetString(UserIdKey, userId);
+            PlayerPrefs.SetString(NameKey, name ?? "");
+            PlayerPrefs.Save();
+        }
+
+        void ClearLocal()
+        {
+            PlayerPrefs.DeleteKey(UserIdKey);
+            PlayerPrefs.DeleteKey(NameKey);
+            PlayerPrefs.Save();
+        }
+    }
+}

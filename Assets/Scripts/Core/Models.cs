@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace GalacticTactics.Core
+{
+    // Données pures de la partie : sérialisées en JSON pour les sauvegardes.
+    // Aucune logique d'affichage ici.
+
+    [Serializable]
+    public class ProductionItem
+    {
+        public bool isBuilding;
+        public BuildingType building;
+        public UnitType unit;
+        public float total;    // secondes à fabrication 100 %
+        public float progress; // secondes déjà accumulées
+        public int tileX = -1, tileY = -1; // emplacement du bâtiment sur la carte de la planète
+
+        public float Ratio => total <= 0 ? 1 : Mathf.Clamp01(progress / total);
+        public string Name => isBuilding ? GameConfig.Buildings[building].Name : GameConfig.Units[unit].Name;
+    }
+
+    /// <summary>Une planète de la carte (le point lumineux, autour de son étoile).</summary>
+    [Serializable]
+    public class StarData
+    {
+        public int id;
+        public string name;
+        public float x, y;
+        public StarClass starClass;
+        public float scale = 1f;
+
+        /// <summary>Vitesse de production de la planète, en % (50 à 210).</summary>
+        public int fabrication = 100;
+        /// <summary>Démographie : vitesse de croissance et capacité d'accueil des habitants, en % (50 à 210).</summary>
+        public int demography = 100;
+
+        public int ownerId = -1;
+        public bool isCapital;
+        public List<BuildingType> buildings = new();
+        /// <summary>Case (coin arrière) de chaque bâtiment sur la carte de la planète, dans le même ordre que buildings.</summary>
+        public List<Vector2Int> buildingTiles = new();
+        public List<ProductionItem> queue = new();
+        public int armored;
+
+        /// <summary>Habitants (0 si la planète n'est pas colonisée).</summary>
+        public double population;
+        /// <summary>Moral des habitants, de 0 à 100.</summary>
+        public float morale = Population.MoraleStart;
+        /// <summary>Palier d'impôt fixé par le joueur (index dans Population.TaxLevels).</summary>
+        public int taxLevel = Population.TaxDefault;
+
+        public Vector2 Position => new(x, y);
+        public bool IsOwned => ownerId >= 0;
+        public bool Has(BuildingType b) => buildings.Contains(b);
+        public bool IsQueued(BuildingType b) => queue.Exists(q => q.isBuilding && q.building == b);
+        public int CountOf(BuildingType b) => buildings.FindAll(x => x == b).Count;
+        public int QueuedCount(BuildingType b) => queue.FindAll(q => q.isBuilding && q.building == b).Count;
+    }
+
+    [Serializable]
+    public class EmpireData
+    {
+        public int id;
+        public string name;
+        public string raceId;
+        public Color color;
+        public double money;
+        public bool isPlayer;
+        public int capitalStarId;
+        public float aiTimer;
+
+        /// <summary>Niveau de radar de l'empire (index dans GameConfig.Radars).</summary>
+        public int radarLevel;
+        public bool radarUpgrading;
+        public float radarProgress; // secondes accumulées vers le niveau suivant
+    }
+
+    [Serializable]
+    public class FleetData
+    {
+        public int id;
+        public int ownerId;
+        public UnitType type;
+        public float x, y;
+        public int starId = -1;       // planète où le vaisseau stationne (-1 en vol)
+        public int targetStarId = -1; // destination (-1 si aucun ordre)
+        public bool moveToPoint;      // déplacement vers un point de l'espace (tx, ty) plutôt qu'une planète
+        public float tx, ty;
+
+        public Vector2 Position
+        {
+            get => new(x, y);
+            set { x = value.x; y = value.y; }
+        }
+
+        public bool IsMoving => targetStarId >= 0 || moveToPoint;
+    }
+
+    [Serializable]
+    public class GameState
+    {
+        public const int CurrentVersion = 5; // 2 : temps réel ; 3 : habitants, moral, impôts ; 4 : besoins ; 5 : carte des planètes
+
+        public int version = CurrentVersion;
+        public string gameId;
+        public int seed;
+        public double gameTime; // secondes de jeu écoulées
+        public GalaxySize size;
+        public Difficulty difficulty = Difficulty.Moyen;
+        public float width, height;
+        public int playerEmpireId;
+        public int nextFleetId = 1;
+        public string lastSavedUtc;
+
+        public List<StarData> stars = new();
+        public List<EmpireData> empires = new();
+        public List<FleetData> fleets = new();
+        /// <summary>Planètes déjà repérées par le radar du joueur (brouillard de guerre).</summary>
+        public List<int> knownStars = new();
+
+        public StarData Star(int id) => id >= 0 && id < stars.Count ? stars[id] : null;
+        public EmpireData Empire(int id) => id >= 0 && id < empires.Count ? empires[id] : null;
+        public EmpireData Player => Empire(playerEmpireId);
+    }
+
+    public class GameSetup
+    {
+        public string playerRaceId = "solarien";
+        public Difficulty difficulty = Difficulty.Moyen;
+        public GalaxySize size = GalaxySize.Moyenne;
+        public int starCount = 65;
+        public int seed = Environment.TickCount;
+    }
+}

@@ -1,0 +1,76 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace GalacticTactics.Core
+{
+    /// <summary>IA simple des empires rivaux : économie puis expansion. Appelée toutes les quelques secondes.</summary>
+    public static class AiController
+    {
+        public static void Play(GameState s, EmpireData e)
+        {
+            var colonies = GameRules.Colonies(s, e.id).ToList();
+            if (colonies.Count == 0) return;
+
+            var capital = s.Star(e.capitalStarId);
+            if (capital == null || capital.ownerId != e.id) capital = colonies[0];
+
+            // Envoyer les vaisseaux colons inactifs vers l'étoile libre la plus proche.
+            var targeted = new HashSet<int>(s.fleets.Where(f => f.ownerId == e.id && f.IsMoving).Select(f => f.targetStarId));
+            foreach (var f in s.fleets.Where(f => f.ownerId == e.id && f.type == UnitType.VaisseauColon && !f.IsMoving))
+            {
+                var target = s.stars
+                    .Where(st => !st.IsOwned && !targeted.Contains(st.id))
+                    .OrderBy(st => (st.Position - f.Position).sqrMagnitude)
+                    .FirstOrDefault();
+                if (target == null) break;
+                GameRules.OrderMove(f, target);
+                targeted.Add(target.id);
+            }
+
+            // Besoins des habitants : construire ce qui manque (un chantier à la fois par planète).
+            foreach (var col in colonies)
+            {
+                if (col.queue.Exists(q => q.isBuilding && GameConfig.Buildings[q.building].Infrastructure)) continue;
+                foreach (var need in Population.Needs(col))
+                {
+                    if (need.Met) continue;
+                    var fix = need.Name == "Énergie" && e.money > 80000 ? BuildingType.CentraleNucleaire : need.Fix;
+                    if (e.money >= GameConfig.Buildings[fix].Cost + 10000) GameRules.Build(s, col, fix);
+                    break;
+                }
+                // Impôts : allégés quand le moral s'effondre, relevés quand tout va bien.
+                if (col.morale < 35 && col.taxLevel > 2) Population.SetTax(col, col.taxLevel - 1);
+                else if (col.morale > 70 && col.taxLevel < Population.TaxDefault + 1) Population.SetTax(col, col.taxLevel + 1);
+            }
+
+            // Économie : un centre d'affaires dans chaque colonie.
+            foreach (var col in colonies)
+            {
+                if (col.Has(BuildingType.CentreAffaires) || col.IsQueued(BuildingType.CentreAffaires)) continue;
+                var cost = GameConfig.Buildings[BuildingType.CentreAffaires].Cost;
+                if (e.money >= cost + 30000) GameRules.Build(s, col, BuildingType.CentreAffaires);
+            }
+
+            // Expansion : garder jusqu'à 2 vaisseaux colons en service.
+            int colonShips = s.fleets.Count(f => f.ownerId == e.id && f.type == UnitType.VaisseauColon)
+                             + colonies.Sum(c => c.queue.Count(q => !q.isBuilding && q.unit == UnitType.VaisseauColon));
+            bool freeStars = s.stars.Any(st => !st.IsOwned && !targeted.Contains(st.id));
+            var colonCost = GameConfig.Units[UnitType.VaisseauColon].Cost;
+            if (colonShips < 2 && freeStars && e.money >= colonCost + 10000)
+            {
+                var yard = colonies.FirstOrDefault(c => c.Has(BuildingType.ChantierSpatial));
+                if (yard != null) GameRules.Recruit(s, yard, UnitType.VaisseauColon);
+            }
+
+            // Radar : amélioré quand il reste une bonne marge.
+            var nextRadar = GameRules.NextRadar(e);
+            if (nextRadar != null && e.money > nextRadar.Cost + 60000) GameRules.StartRadarUpgrade(e);
+
+            // Défense : usine puis blindés à la capitale quand il y a de la marge.
+            if (e.money > 90000 && !capital.Has(BuildingType.UsineBlindes))
+                GameRules.Build(s, capital, BuildingType.UsineBlindes);
+            if (e.money > 70000 && capital.armored < 6)
+                GameRules.Recruit(s, capital, UnitType.Blinde);
+        }
+    }
+}

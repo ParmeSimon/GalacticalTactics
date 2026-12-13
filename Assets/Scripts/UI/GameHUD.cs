@@ -1,0 +1,961 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using GalacticTactics.Core;
+using GalacticTactics.View;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace GalacticTactics.UI
+{
+    /// <summary>
+    /// Interface en partie (temps réel) : trésorerie, horloge, vitesse du jeu, panneau de planète,
+    /// ordres de déplacement, notifications radar, menu.
+    /// </summary>
+    public class GameHUD : MonoBehaviour
+    {
+        GameApp app;
+        GameState s;
+        Visibility vis;
+        GalaxyView galaxy;
+        CameraController camCtrl;
+        Camera cam;
+
+        Text moneyText, incomeText, clockText;
+        Button idleButton, radarButton;
+        GameObject radarModal;
+        RectTransform radarList;
+        string radarSignature;
+        RectTransform radarFill;
+        Text radarTime;
+        readonly List<(float speed, Button button, Image frame, Image glyph)> speedButtons = new();
+        RectTransform starPanel, starContent;
+        RectTransform hudRoot, planetMenu;
+        Text productionNote;
+        GameObject productionBadge;
+        readonly List<(RectTransform rt, Vector2 dir)> planetMenuButtons = new();
+        GameObject banner;
+        Text bannerText;
+        GameObject eventsPanel;
+        Text eventsText;
+        float eventsTimer;
+        readonly List<string> recentEvents = new();
+        GameObject menuModal;
+        float speedBeforeMenu = 1f;
+        GameObject toolsBar;
+        SurfaceScreen surface;
+        public SurfaceScreen SurfaceView => surface;
+
+        enum PanelPage { Accueil, Production, Information }
+        StarData selected;
+        PanelPage page = PanelPage.Accueil;
+        FleetData ordering; // vaisseau en attente d'une destination
+        int idleIndex;
+        string panelSignature;
+        float panelTimer;
+        readonly List<(ProductionItem item, StarData star, RectTransform fill, Text time)> progressBars = new();
+        readonly List<System.Action> liveUpdates = new();
+
+        EmpireData Player => s.Player;
+
+        public static GameHUD Create(RectTransform root, GameApp app, GameState state, Visibility vis, GalaxyView galaxy, CameraController camCtrl)
+        {
+            var rt = UIKit.Stretch(UIKit.NewRect(root, "HUD"));
+            var hud = rt.gameObject.AddComponent<GameHUD>();
+            hud.app = app;
+            hud.s = state;
+            hud.vis = vis;
+            hud.galaxy = galaxy;
+            hud.camCtrl = camCtrl;
+            hud.cam = camCtrl.GetComponent<Camera>();
+            hud.Build(rt);
+            camCtrl.OnTap += hud.HandleTap;
+            hud.RefreshSpeedButtons();
+            return hud;
+        }
+
+        void OnDestroy()
+        {
+            if (camCtrl != null) camCtrl.OnTap -= HandleTap;
+        }
+
+        // ---------------- Construction de l'interface ----------------
+
+        void Build(RectTransform root)
+        {
+            // Haut gauche, dans l'ordre : vitesse du jeu | trésorerie | horloge.
+            var top = UIKit.Panel(root, UIKit.PanelColor, "TopBar");
+            UIKit.Place(top.rectTransform, new Vector2(0, 1), new Vector2(16, -12), new Vector2(924, 112));
+            var h = UIKit.HLayout(top, 16);
+            h.padding = new RectOffset(8, 8, 8, 8);
+            h.childForceExpandWidth = false;
+
+            var speeds = UIKit.NewRect(top.transform, "Speed");
+            UIKit.Size(speeds, -1, 4 * UIMetrics.MinTouch + 3 * 8);
+            var sh = UIKit.HLayout(speeds, 8);
+            sh.childForceExpandWidth = false;
+            foreach (var (glyphName, speed) in new[] { ("pause", 0f), ("play1", 1f), ("play2", 2f), ("play3", 4f) })
+            {
+                float sp = speed;
+                var b = UISkin.Button(speeds, "", () => { app.Speed = sp; RefreshSpeedButtons(); }, fontSize: 30, wings: false);
+                UIKit.Size(b, -1, UIMetrics.MinTouch);
+                var glyph = UIKit.NewRect(b.transform, "Glyph").gameObject.AddComponent<Image>();
+                glyph.sprite = UISkin.Sprite("speed_" + glyphName);
+                glyph.preserveAspect = true;
+                glyph.raycastTarget = false;
+                UIKit.Place(glyph.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(52, 52));
+                speedButtons.Add((sp, b, b.GetComponent<Image>(), glyph));
+            }
+
+            // Trésorerie : encart sombre, montant + revenus par minute.
+            var moneyBox = UIKit.Panel(top.transform, UIKit.CardColor, "Money");
+            UIKit.Size(moneyBox, -1, 290);
+            var mv = UIKit.VLayout(moneyBox, 0, 0, TextAnchor.MiddleCenter);
+            mv.padding = new RectOffset(16, 16, 4, 4);
+            moneyText = UISkin.Text(moneyBox.transform, "", 38, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Size(moneyText, 48);
+            incomeText = UISkin.Text(moneyBox.transform, "", UIMetrics.TextMin, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Size(incomeText, 30);
+
+            // Horloge de la partie.
+            var clockBox = UIKit.Panel(top.transform, UIKit.CardColor, "Clock");
+            UIKit.Size(clockBox, -1, 170);
+            clockText = UISkin.Text(clockBox.transform, "", 34, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Stretch(clockText.rectTransform);
+
+            // Haut droite : menu.
+            var menuButton = UISkin.Button(root, "MENU", OpenMenu, fontSize: 30, wings: false);
+            UIKit.Place((RectTransform)menuButton.transform, new Vector2(1, 1), new Vector2(-16, -20), new Vector2(170, UIMetrics.MinTouch));
+
+            // Bas droite : radar et vaisseaux inactifs.
+            var tools = UIKit.NewRect(root, "Tools");
+            toolsBar = tools.gameObject;
+            UIKit.Place(tools, new Vector2(1, 0), new Vector2(-16, 16), new Vector2(456, UIMetrics.MinTouch));
+            var th = UIKit.HLayout(tools, 16);
+            th.childForceExpandWidth = false;
+            radarButton = UISkin.Button(tools, "", OpenRadar, fontSize: 28, wings: false);
+            UIKit.Size(radarButton, -1, 200);
+            idleButton = UISkin.Button(tools, "", NextIdleShip, fontSize: 28, wings: false);
+            UIKit.Size(idleButton, -1, 240);
+            // Panneau de planète (droite)
+            var sp2 = UISkin.Panel(root, "PlanetPanel");
+            starPanel = sp2.rectTransform;
+            starPanel.anchorMin = new Vector2(1, 0);
+            starPanel.anchorMax = new Vector2(1, 1);
+            starPanel.pivot = new Vector2(1, 0.5f);
+            starPanel.offsetMin = new Vector2(-600, 128);
+            starPanel.offsetMax = new Vector2(-16, -132);
+            var inner = UIKit.Stretch(UIKit.NewRect(starPanel, "Inner"), 30, 26, 30, 26);
+            starContent = UIKit.ScrollArea(inner, 8);
+            starPanel.gameObject.SetActive(false);
+
+            // Menu autour de la planète sélectionnée (suit la planète à l'écran)
+            hudRoot = root;
+            planetMenu = UIKit.NewRect(root, "PlanetMenu");
+            planetMenu.anchorMin = planetMenu.anchorMax = new Vector2(0.5f, 0.5f);
+            planetMenu.sizeDelta = Vector2.zero;
+            // Trois boutons ronds en arc au-dessus de la planète (le nom reste lisible dessous).
+            var prodButton = PlanetMenuButton("production", 150f, () => SetPage(PanelPage.Production));
+            PlanetMenuButton("info", 90f, () => SetPage(PanelPage.Information));
+            PlanetMenuButton("goto", 30f, () => { if (selected != null) GoToPlanet(selected); });
+            // Pastille : nombre d'éléments en production.
+            var badge = UIKit.Panel(prodButton.transform, new Color(0.75f, 0.5f, 0.18f, 1f), "Badge");
+            UIKit.Place(badge.rectTransform, new Vector2(1, 1), new Vector2(-4, -4), new Vector2(40, 40));
+            productionNote = UISkin.Text(badge.transform, "", 26, Color.white, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Stretch(productionNote.rectTransform);
+            productionBadge = badge.gameObject;
+            planetMenu.gameObject.SetActive(false);
+
+            // Bandeau de choix de destination
+            var bn = UIKit.Panel(root, new Color(0.15f, 0.22f, 0.45f, 0.95f), "Banner");
+            UIKit.Place(bn.rectTransform, new Vector2(0.5f, 1), new Vector2(-150, -136), new Vector2(820, 120));
+            UIKit.HLayout(bn, 16, 12);
+            bannerText = UISkin.Text(bn.transform, "", 30, UISkin.TextSteel, UISkin.FontBold);
+            UIKit.Size(bannerText, -1, -1, 1);
+            UIKit.Size(UISkin.Button(bn.transform, "ANNULER", CancelOrder, fontSize: 30, wings: false), -1, 210);
+            banner = bn.gameObject;
+            banner.SetActive(false);
+
+            // Notifications (bas gauche) : toucher pour fermer
+            var ev = UIKit.Panel(root, UIKit.PanelColor, "Events");
+            UIKit.Place(ev.rectTransform, new Vector2(0, 0), new Vector2(16, 16), new Vector2(700, 200));
+            ev.gameObject.AddComponent<Button>().onClick.AddListener(() => eventsPanel.SetActive(false));
+            eventsText = UISkin.Text(ev.transform, "", 28, UISkin.TextSteel, UISkin.FontBody, TextAnchor.UpperLeft);
+            UIKit.Stretch(eventsText.rectTransform, 28, 16, 28, 16);
+            eventsPanel = ev.gameObject;
+            eventsPanel.SetActive(false);
+        }
+
+        // ---------------- Rafraîchissement ----------------
+
+        void Update()
+        {
+            if (s == null) return;
+
+            moneyText.text = GameConfig.Money(Player.money);
+            double net = GameRules.NetPerMin(s, Player);
+            incomeText.text = GameConfig.SignedMoney(net) + " / min";
+            incomeText.color = net >= 0 ? UIKit.Good : UIKit.Bad;
+            if (!Mathf.Approximately(shownSpeed, app.Speed)) RefreshSpeedButtons();
+            clockText.text = app.Speed == 0 ? "EN PAUSE" : GameConfig.Duration(s.gameTime);
+            clockText.color = app.Speed == 0 ? UIKit.Gold : UISkin.TextSteel;
+
+            UIKit.SetLabel(radarButton, $"RADAR  {GameRules.CurrentRadar(Player).Range:0}");
+            UpdateRadarModal();
+
+            int idle = s.fleets.Count(f => f.ownerId == Player.id && !f.IsMoving);
+            UIKit.SetLabel(idleButton, $"INACTIFS : {idle}");
+            idleButton.interactable = idle > 0;
+
+            // Barres de progression : mises à jour à chaque image.
+            foreach (var update in liveUpdates) update(); // valeurs qui changent en continu (habitants, moral…)
+            foreach (var (item, star, fill, time) in progressBars)
+            {
+                fill.anchorMax = new Vector2(item.Ratio, 1);
+                float left = (item.total - item.progress) * 100f / Mathf.Max(1, star.fabrication);
+                time.text = GameConfig.Duration(left);
+            }
+
+            // Le panneau n'est reconstruit que si son contenu change (pas à chaque image).
+            panelTimer -= Time.unscaledDeltaTime;
+            if (panelTimer <= 0)
+            {
+                panelTimer = 0.25f;
+                var sig = PanelSignature();
+                if (sig != panelSignature) RebuildStarPanel();
+            }
+
+            if (ordering != null && !s.fleets.Contains(ordering)) SelectFleet(null); // vaisseau disparu (colonie fondée)
+            UpdatePlanetMenu();
+
+            if (eventsPanel.activeSelf && (eventsTimer -= Time.unscaledDeltaTime) <= 0) eventsPanel.SetActive(false);
+        }
+
+        float shownSpeed = -1f;
+
+        void RefreshSpeedButtons()
+        {
+            shownSpeed = app.Speed;
+            foreach (var (speed, button, frame, glyph) in speedButtons)
+            {
+                bool sel = Mathf.Approximately(speed, app.Speed);
+                glyph.color = sel ? new Color(1f, 0.82f, 0.45f) : new Color(0.78f, 0.84f, 0.92f);
+                frame.sprite = UISkin.Sprite(sel ? "btn_primary" : "btn_normal");
+                var hover = UISkin.Sprite(sel ? "btn_primary_hover" : "btn_hover");
+                button.spriteState = new SpriteState { highlightedSprite = hover, pressedSprite = hover, selectedSprite = frame.sprite, disabledSprite = UISkin.Sprite("btn_disabled") };
+            }
+        }
+
+        string PanelSignature()
+        {
+            if (selected == null) return "";
+            var st = selected;
+            var sb = new StringBuilder();
+            sb.Append((int)page).Append('|').Append(st.id).Append('|').Append(st.ownerId).Append('|').Append(st.armored).Append('|');
+            sb.Append(GameConfig.Radar(s, st)).Append('|');
+            foreach (var b in st.buildings) sb.Append((int)b);
+            sb.Append('|');
+            foreach (var q in st.queue) sb.Append(q.GetHashCode()).Append(',');
+            sb.Append('|').Append(vis.starsInRadar.Contains(st.id));
+            if (st.ownerId == Player.id)
+            {
+                foreach (var b in GameConfig.Buildings.Keys) sb.Append(GameRules.CanBuild(s, st, b, out _) ? '1' : '0');
+                foreach (var u in GameConfig.Units.Keys) sb.Append(GameRules.CanRecruit(s, st, u, out _) ? '1' : '0');
+            }
+            sb.Append('|');
+            foreach (var f in s.fleets)
+            {
+                if (f.ownerId != Player.id) continue;
+                if (f.starId == st.id && !f.IsMoving) sb.Append('o').Append(f.id);
+                if (f.targetStarId == st.id) sb.Append('i').Append(f.id);
+            }
+            return sb.ToString();
+        }
+
+        static Color StatColor(int v) => v switch
+        {
+            <= 50 => new Color(1f, 0.42f, 0.38f),
+            <= 75 => new Color(1f, 0.7f, 0.4f),
+            <= 100 => UISkin.TextSteel,
+            <= 150 => new Color(0.6f, 0.95f, 0.6f),
+            <= 200 => new Color(0.35f, 1f, 0.5f),
+            _ => new Color(1f, 0.82f, 0.35f),
+        };
+
+        void RebuildStarPanel()
+        {
+            panelSignature = PanelSignature();
+            progressBars.Clear();
+            liveUpdates.Clear();
+            UIKit.Clear(starContent);
+            bool ownSelected = selected != null && selected.ownerId == Player.id;
+            starPanel.gameObject.SetActive(surface == null && selected != null && !(ownSelected && page == PanelPage.Accueil));
+            galaxy.SetSelected(selected);
+            if (selected == null) return;
+
+            var st = selected;
+            var owner = s.Empire(st.ownerId);
+            bool mine = owner != null && owner.isPlayer;
+
+            // En-tête
+            var head = UIKit.Row(starContent, UIMetrics.MinTouch);
+            var name = UISkin.Text(head, st.name.ToUpperInvariant(), 40, UISkin.TextSteel, UISkin.FontTitle);
+            UIKit.Size(name, -1, -1, 1);
+            UIKit.Size(UISkin.Button(head, "X", () => Select(null), fontSize: 34, wings: false), -1, UIMetrics.MinTouch);
+
+            if (owner == null) Line("Planète libre — colonisable", 28, UIKit.Good);
+            else if (mine) Line(st.isCapital ? "Votre capitale" : "Votre colonie", 28, Player.color);
+            else Line($"Contrôlée par les {owner.name}", 28, owner.color);
+
+            if (!mine)
+            {
+                // Planète libre ou adverse : seulement les informations.
+                InformationPage(st, false);
+                OrbitAndIncoming(st);
+                return;
+            }
+
+            switch (page)
+            {
+                case PanelPage.Accueil:
+                    break; // les boutons sont autour de la planète
+
+                case PanelPage.Production:
+                    PageTitle("PRODUCTION");
+                    OrbitAndIncoming(st);
+                    if (st.queue.Count > 0)
+                    {
+                        Section("EN PRODUCTION");
+                        foreach (var q in st.queue) QueueRow(st, q, q == st.queue[0]);
+                    }
+                    Section("INFRASTRUCTURES");
+                    Line("Placés automatiquement. Pour choisir l'emplacement, allez sur la planète.", UIMetrics.TextMin, UISkin.TextDim);
+                    foreach (var def in GameConfig.Buildings.Values) if (def.Infrastructure && def.Buildable) BuildingRow(st, def);
+                    Section("ÉCONOMIE ET DÉFENSE");
+                    foreach (var def in GameConfig.Buildings.Values) if (!def.Infrastructure && def.Buildable) BuildingRow(st, def);
+                    Section("UNITÉS");
+                    foreach (var def in GameConfig.Units.Values) UnitRow(st, def);
+                    break;
+
+                case PanelPage.Information:
+                    PageTitle("INFORMATION");
+                    InformationPage(st, true);
+                    break;
+            }
+        }
+
+        Button PlanetMenuButton(string icon, float angleDeg, System.Action action)
+        {
+            var rt = UIKit.NewRect(planetMenu, "Btn_" + icon);
+            UIKit.Place(rt, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(UIMetrics.MinTouch, UIMetrics.MinTouch));
+            var img = rt.gameObject.AddComponent<Image>();
+            img.sprite = UISkin.Sprite("icon_" + icon);
+            img.preserveAspect = true;
+            var b = rt.gameObject.AddComponent<Button>();
+            b.targetGraphic = img;
+            b.transition = Selectable.Transition.SpriteSwap;
+            var hover = UISkin.Sprite("icon_" + icon + "_hover");
+            b.spriteState = new SpriteState { highlightedSprite = hover, pressedSprite = hover, selectedSprite = img.sprite };
+            b.onClick.AddListener(() => action());
+            float a = angleDeg * Mathf.Deg2Rad;
+            planetMenuButtons.Add((rt, new Vector2(Mathf.Cos(a), Mathf.Sin(a))));
+            return b;
+        }
+
+        /// <summary>Place le menu sur la planète sélectionnée (elle peut bouger à l'écran : glisser, zoom).</summary>
+        void UpdatePlanetMenu()
+        {
+            bool show = surface == null && selected != null && selected.ownerId == Player.id && page == PanelPage.Accueil
+                        && ordering == null && menuModal == null && radarModal == null;
+            if (planetMenu.gameObject.activeSelf != show) planetMenu.gameObject.SetActive(show);
+            if (!show) return;
+
+            var screen = cam.WorldToScreenPoint(new Vector3(selected.x, selected.y, 0));
+            var canvas = hudRoot.GetComponentInParent<Canvas>().rootCanvas;
+            var uiCam = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(hudRoot, screen, uiCam, out var local))
+                planetMenu.anchoredPosition = local;
+
+            // Écartement selon la taille de la planète à l'écran (zoom) : les boutons ne la couvrent jamais.
+            float unitsPerWorld = hudRoot.rect.height / (cam.orthographicSize * 2f);
+            float radius = Mathf.Max(110f, 1.4f * selected.scale * unitsPerWorld + UIMetrics.MinTouch * 0.5f + 12f);
+            foreach (var (rt, dir) in planetMenuButtons) rt.anchoredPosition = dir * radius;
+
+            productionBadge.SetActive(selected.queue.Count > 0);
+            productionNote.text = selected.queue.Count.ToString();
+        }
+
+        void SetPage(PanelPage p)
+        {
+            page = p;
+            RebuildStarPanel();
+        }
+
+        /// <summary>Titre de sous-page avec retour à l'accueil de la planète.</summary>
+        void PageTitle(string title)
+        {
+            var row = UIKit.Row(starContent, UIMetrics.MinTouch);
+            UIKit.Size(UISkin.Text(row, title, 32, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle), -1, -1, 1);
+            UIKit.Size(UISkin.Button(row, "RETOUR", () => SetPage(PanelPage.Accueil), fontSize: 28, wings: false), -1, 180);
+        }
+
+        void InformationPage(StarData st, bool mine)
+        {
+            if (!vis.starsInRadar.Contains(st.id)) Line("Hors de portée radar : informations anciennes", UIMetrics.TextMin, UISkin.TextDim);
+            if (mine) PopulationSection(st);
+
+            Section("CARACTÉRISTIQUES");
+            var stats = UIKit.Row(starContent, 96, 12);
+            stats.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = true;
+            StatBox(stats, "FABRICATION", st.fabrication);
+            StatBox(stats, "DÉMOGRAPHIE", st.demography);
+            if (!mine) return;
+
+            Line($"Production {st.fabrication} %   •   Capacité {GameConfig.People(Population.Capacity(st))} habitants", UIMetrics.TextMin, UISkin.TextDim);
+            Line($"Garnison : {st.armored} blindé(s)   •   {GameRules.CurrentRadar(Player).Name} : portée {GameRules.CurrentRadar(Player).Range:0}", UIMetrics.TextMin, UISkin.TextSteel);
+
+            Section("BÂTIMENTS");
+            if (st.buildings.Count == 0) Line("Aucun bâtiment.", UIMetrics.TextMin, UISkin.TextDim);
+            foreach (var def in GameConfig.Buildings.Values)
+            {
+                int n = st.CountOf(def.Type);
+                if (n > 0) Line(n > 1 ? $"• {def.Name}  x{n}" : $"• {def.Name}", 28, UISkin.TextSteel);
+            }
+        }
+
+        /// <summary>Habitants, moral, impôts, revenus et besoins : valeurs mises à jour en continu.</summary>
+        void PopulationSection(StarData st)
+        {
+            // Habitants + moral
+            var row = UIKit.Row(starContent, 110, 12);
+            row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = true;
+            var (popValue, popSub) = LiveBox(row, "HABITANTS");
+            var (moraleValue, moraleSub) = LiveBox(row, "MORAL");
+            liveUpdates.Add(() =>
+            {
+                popValue.text = GameConfig.People(st.population);
+                double g = Population.GrowthPerMinute(st);
+                popSub.text = (g >= 0 ? "+" : "-") + GameConfig.People(System.Math.Abs(g)) + " / min";
+                popSub.color = g >= 0 ? UIKit.Good : UIKit.Bad;
+                moraleValue.text = $"{st.morale:0} %";
+                moraleValue.color = MoraleColor(st.morale);
+                float target = Population.TargetMorale(st);
+                moraleSub.text = Mathf.Abs(target - st.morale) < 0.5f ? "stable" : $"tend vers {target:0} %";
+                moraleSub.color = target >= st.morale - 0.5f ? UISkin.TextDim : UIKit.Bad;
+            });
+
+            // Impôts : − valeur +
+            Section("IMPÔTS");
+            var taxRow = UIKit.Row(starContent, UIMetrics.MinTouch, 12);
+            Button minus = null, plus = null;
+            minus = UISkin.Button(taxRow, "-", () => Population.SetTax(st, st.taxLevel - 1), fontSize: 44, wings: false);
+            UIKit.Size(minus, -1, UIMetrics.MinTouch);
+            var taxText = UISkin.Text(taxRow, "", 32, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Size(taxText, -1, -1, 1);
+            plus = UISkin.Button(taxRow, "+", () => Population.SetTax(st, st.taxLevel + 1), fontSize: 44, wings: false);
+            UIKit.Size(plus, -1, UIMetrics.MinTouch);
+            var taxHint = UISkin.Text(starContent, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter);
+            liveUpdates.Add(() =>
+            {
+                var tax = Population.Tax(st);
+                taxText.text = $"{tax.Name.ToUpperInvariant()}  {tax.Rate} %";
+                minus.interactable = st.taxLevel > 0;
+                plus.interactable = st.taxLevel < Population.TaxLevels.Length - 1;
+                taxHint.text = tax.Morale == 0 ? "Sans effet sur le moral." : $"Moral : {(tax.Morale > 0 ? "+" : "")}{tax.Morale:0}";
+                taxHint.color = tax.Morale > 0 ? UIKit.Good : tax.Morale < 0 ? UIKit.Bad : UISkin.TextDim;
+            });
+
+            // Ce que rapporte la planète
+            Section("RAPPORT");
+            var taxes = UISkin.Text(starContent, "", UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody);
+            var buildings = UISkin.Text(starContent, "", UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody);
+            var total = UISkin.Text(starContent, "", 30, UIKit.Good, UISkin.FontBold);
+            liveUpdates.Add(() =>
+            {
+                taxes.text = Population.IsRioting(st)
+                    ? "Impôts : 0 €  (ÉMEUTES : moral trop bas)"
+                    : $"Impôts : {GameConfig.SignedMoney(Population.TaxIncomePerMin(st))} / min   (perçus à {Population.Collection(st) * 100:0} %)";
+                taxes.color = Population.IsRioting(st) ? UIKit.Bad : UISkin.TextSteel;
+                double b = GameRules.BuildingIncomePerMin(st);
+                float eff = Population.Stats(st).Efficiency;
+                string effText = eff < 0.995f ? $"   (rendement {eff * 100:0} %)" : "";
+                buildings.text = b > 0 ? $"Commerce : {GameConfig.SignedMoney(b)} / min{effText}" : "Commerce : aucun revenu";
+                total.text = $"Total : {GameConfig.SignedMoney(GameRules.PlanetIncomePerMin(st))} / min";
+            });
+
+            // Besoins des habitants
+            Section("BESOINS");
+            var needs = Population.Needs(st);
+            for (int i = 0; i < needs.Count; i++)
+            {
+                int idx = i;
+                var needRow = UIKit.Row(starContent, 80);
+                var label = UISkin.Text(needRow, "", 28, UISkin.TextSteel, UISkin.FontBold);
+                UIKit.Size(label, -1, -1, 1);
+                var state = UISkin.Text(needRow, "", 26, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleRight);
+                UIKit.Size(state, -1, 150);
+                // Bouton pour construire directement le bâtiment qui règle le manque.
+                var fixType = needs[idx].Fix;
+                var fix = UISkin.Button(needRow, "+", () => { if (GameRules.Build(s, st, fixType)) RebuildStarPanel(); }, fontSize: 40, wings: false);
+                UIKit.Size(fix, -1, UIMetrics.MinTouch);
+                liveUpdates.Add(() =>
+                {
+                    var n = Population.Needs(st)[idx];
+                    string sub = n.Detail;
+                    label.text = $"{n.Name}\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextDim)}>{sub}</color></size>";
+                    state.text = n.Met ? "SATISFAIT" : $"MANQUE  -{n.Penalty:0}";
+                    state.color = n.Met ? UIKit.Good : UIKit.Bad;
+                    fix.interactable = GameRules.CanBuild(s, st, fixType, out _);
+                });
+            }
+            Line("Le bouton + lance la construction du bâtiment qui couvre ce besoin.", UIMetrics.TextMin, UISkin.TextDim);
+            var bonus = UISkin.Text(starContent, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody);
+            liveUpdates.Add(() =>
+            {
+                float m = Population.Stats(st).MoraleBonus;
+                bonus.text = m > 0.5f ? $"Loisirs : +{m:0} de moral." : "Un centre de loisirs donne +10 de moral.";
+            });
+        }
+
+        static Color MoraleColor(float m) =>
+            m >= 70 ? new Color(0.5f, 0.95f, 0.55f) : m >= 45 ? UISkin.TextSteel : m >= 30 ? new Color(1f, 0.7f, 0.4f) : new Color(1f, 0.42f, 0.38f);
+
+        (Text value, Text sub) LiveBox(RectTransform parent, string label)
+        {
+            var box = UIKit.Panel(parent, UIKit.CardColor, "Live");
+            UIKit.Size(box, -1, -1, 1);
+            var v = UIKit.VLayout(box, 0, 0, TextAnchor.MiddleCenter);
+            v.padding = new RectOffset(8, 8, 6, 6);
+            UIKit.Size(UISkin.Text(box.transform, label, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBold, TextAnchor.MiddleCenter), 28);
+            var value = UISkin.Text(box.transform, "", 38, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Size(value, 42);
+            var sub = UISkin.Text(box.transform, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter);
+            UIKit.Size(sub, 28);
+            return (value, sub);
+        }
+        void OrbitAndIncoming(StarData st)
+        {
+            var orbiting = s.fleets.Where(f => f.ownerId == Player.id && f.starId == st.id && !f.IsMoving).ToList();
+            if (orbiting.Count > 0)
+            {
+                Section("EN ORBITE");
+                foreach (var f in orbiting) ShipRow(f);
+            }
+
+            int incoming = s.fleets.Count(f => f.ownerId == Player.id && f.targetStarId == st.id);
+            if (incoming > 0) Line($"{incoming} de vos vaisseaux en approche.", 26, UIKit.Accent);
+        }
+
+        /// <summary>Ouvre la carte de la planète (vue isométrique de la colonie).</summary>
+        void GoToPlanet(StarData st)
+        {
+            if (surface != null) return;
+            CancelOrder();
+            page = PanelPage.Accueil;
+            surface = SurfaceScreen.Create(hudRoot, s, st, CloseSurface);
+            toolsBar.SetActive(false);
+            camCtrl.enabled = false;
+            RebuildStarPanel();
+        }
+
+        public void CloseSurface()
+        {
+            if (surface == null) return;
+            var st = surface.Star;
+            Destroy(surface.gameObject);
+            surface = null;
+            toolsBar.SetActive(true);
+            camCtrl.enabled = true;
+            if (st != null) camCtrl.FocusOn(st.Position);
+            RebuildStarPanel();
+        }
+
+        public void DebugGoToPlanet(StarData st) => GoToPlanet(st);
+
+        void StatBox(RectTransform parent, string label, int value)
+        {
+            var box = UIKit.Panel(parent, UIKit.CardColor, "Stat");
+            UIKit.Size(box, -1, -1, 1);
+            var v = UIKit.VLayout(box, 0, 0, TextAnchor.MiddleCenter);
+            v.padding = new RectOffset(8, 8, 8, 8);
+            UIKit.Size(UISkin.Text(box.transform, label, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBold, TextAnchor.MiddleCenter), 28);
+            UIKit.Size(UISkin.Text(box.transform, value + " %", 40, StatColor(value), UISkin.FontBold, TextAnchor.MiddleCenter), 46);
+        }
+
+        void Line(string text, int size, Color color)
+        {
+            UISkin.Text(starContent, text, size, color, UISkin.FontBody);
+        }
+
+        void Section(string title)
+        {
+            UIKit.Spacer(starContent, 6);
+            UIKit.Size(UISkin.Text(starContent, title, 26, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle), 36);
+        }
+
+        RectTransform ItemRow(string title, string subtitle, Color subColor)
+        {
+            var row = UIKit.Row(starContent, 100);
+            var text = $"{title}\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(subColor)}>{subtitle}</color></size>";
+            UIKit.Size(UISkin.Text(row, text, 30, UISkin.TextSteel, UISkin.FontBold), -1, -1, 1);
+            return row;
+        }
+
+        void QueueRow(StarData st, ProductionItem q, bool active)
+        {
+            var row = UIKit.NewRect(starContent, "Queue");
+            UIKit.Size(row, 64);
+            var label = UISkin.Text(row, q.Name, 28, active ? UISkin.TextSteel : UISkin.TextDim, UISkin.FontBold);
+            UIKit.Stretch(label.rectTransform, 0, 26, 120, 0);
+            var time = UISkin.Text(row, "", 26, UISkin.TextDim, UISkin.FontBold, TextAnchor.MiddleRight);
+            UIKit.Stretch(time.rectTransform, 0, 26, 0, 0);
+
+            var bar = UIKit.NewRect(row, "Bar");
+            bar.anchorMin = new Vector2(0, 0);
+            bar.anchorMax = new Vector2(1, 0);
+            bar.pivot = new Vector2(0.5f, 0);
+            bar.sizeDelta = new Vector2(0, 14);
+            bar.anchoredPosition = new Vector2(0, 4);
+            bar.gameObject.AddComponent<Image>().color = new Color(1, 1, 1, 0.08f);
+            var fill = UIKit.NewRect(bar, "Fill");
+            fill.anchorMin = Vector2.zero;
+            fill.anchorMax = new Vector2(q.Ratio, 1);
+            fill.offsetMin = fill.offsetMax = Vector2.zero;
+            fill.gameObject.AddComponent<Image>().color = active ? UIKit.Gold : new Color(0.5f, 0.5f, 0.55f);
+            progressBars.Add((q, st, fill, time));
+        }
+
+        string Seconds(StarData st, float baseSeconds) => GameConfig.Duration(GameRules.RealSeconds(st, baseSeconds));
+
+        void BuildingRow(StarData st, BuildingDef def)
+        {
+            int owned = st.CountOf(def.Type), queued = st.QueuedCount(def.Type);
+            string count = def.Unique ? "" : owned + queued > 0 ? $"  •  {owned} construit(s){(queued > 0 ? $", {queued} en file" : "")}" : "";
+            var row = ItemRow(def.Name, $"{def.Description}  •  {Seconds(st, def.BuildSeconds)}{count}", UISkin.TextDim);
+            if (def.Unique && st.Has(def.Type)) { UIKit.Size(UISkin.Text(row, "CONSTRUIT", 26, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190); return; }
+            if (def.Unique && st.IsQueued(def.Type)) { UIKit.Size(UISkin.Text(row, "EN FILE", 26, UIKit.Accent, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190); return; }
+
+            var b = UISkin.Button(row, GameConfig.Money(def.Cost), () => { if (GameRules.Build(s, st, def.Type)) RebuildStarPanel(); },
+                fontSize: 26, wings: false);
+            b.interactable = GameRules.CanBuild(s, st, def.Type, out _);
+            UIKit.Size(b, -1, 190);
+        }
+
+        void UnitRow(StarData st, UnitDef def)
+        {
+            bool can = GameRules.CanRecruit(s, st, def.Type, out var reason);
+            bool missing = reason != null && reason.StartsWith("Nécessite");
+            string sub = missing ? reason : $"{def.Description}  •  {Seconds(st, def.BuildSeconds)}";
+            var row = ItemRow(def.Name, sub, missing ? UIKit.Bad : UISkin.TextDim);
+            var b = UISkin.Button(row, GameConfig.Money(def.Cost), () => { if (GameRules.Recruit(s, st, def.Type)) RebuildStarPanel(); },
+                fontSize: 26, wings: false);
+            b.interactable = can;
+            UIKit.Size(b, -1, 190);
+        }
+
+        void ShipRow(FleetData f)
+        {
+            var def = GameConfig.Units[f.type];
+            var row = ItemRow(def.Name, $"Radar {GameConfig.RadarShip:0}  •  vitesse {def.Speed:0.0}", UISkin.TextDim);
+            UIKit.Size(UISkin.Button(row, "ENVOYER", () => StartOrder(f), primary: true, fontSize: 26, wings: false), -1, 190);
+        }
+
+        // ---------------- Interaction ----------------
+
+        void HandleTap(Vector2 screenPos)
+        {
+            if (menuModal != null || radarModal != null) return;
+            Vector2 world = cam.ScreenToWorldPoint(screenPos);
+            // Rayon de sélection ≥ 22 pt (cible de 44 pt) : 12 % de la demi-hauteur visible.
+            float radius = Mathf.Max(1.5f, cam.orthographicSize * 0.12f);
+            var star = galaxy.PickStar(world, radius);
+            var fleet = galaxy.PickFleet(world, radius, Player.id);
+            bool fleetInSpace = fleet != null && (fleet.IsMoving || fleet.starId < 0);
+
+            if (ordering != null)
+            {
+                // Nouveau toucher sur la planète du vaisseau sélectionné : vaisseau suivant, puis la planète.
+                if (star != null && !ordering.IsMoving && ordering.starId == star.id) { CycleStar(star); return; }
+                // Toucher un autre de ses vaisseaux dans l'espace : on le sélectionne.
+                if (fleetInSpace && fleet != ordering) { SelectFleet(fleet); return; }
+                SendSelectedFleet(star, world);
+                return;
+            }
+
+            if (fleetInSpace) { SelectFleet(fleet); return; }
+            if (star != null) { CycleStar(star); return; }
+            Select(null);
+        }
+
+        int cycleStarId = -1;
+
+        /// <summary>
+        /// Toucher une planète où stationnent vos vaisseaux : 1er toucher = le vaisseau,
+        /// toucher suivant = vaisseau suivant… puis la planète elle-même.
+        /// </summary>
+        void CycleStar(StarData star)
+        {
+            var ships = s.fleets.Where(f => f.ownerId == Player.id && f.starId == star.id && !f.IsMoving)
+                                .OrderBy(f => f.id).ToList();
+            int pos = 0;
+            if (cycleStarId == star.id && ordering != null && ships.Contains(ordering))
+                pos = ships.IndexOf(ordering) + 1;
+            cycleStarId = star.id;
+
+            if (pos < ships.Count) SelectFleet(ships[pos]);
+            else
+            {
+                SelectFleet(null);
+                Select(star);
+            }
+        }
+
+        void SendSelectedFleet(StarData star, Vector2 world)
+        {
+            var f = ordering;
+            string what = GameConfig.Units[f.type].Name;
+            if (star != null)
+            {
+                GameRules.OrderMove(f, star);
+                ShowEvents(new List<string> { $"{what} en route vers {star.name} : arrivée dans {GameConfig.Duration(GameRules.TravelSeconds(f, star))}." });
+            }
+            else
+            {
+                // N'importe où dans l'espace (un peu au-delà de la carte au maximum).
+                const float m = 20f;
+                var p = new Vector2(Mathf.Clamp(world.x, -m, s.width + m), Mathf.Clamp(world.y, -m, s.height + m));
+                GameRules.OrderMoveTo(f, p);
+                ShowEvents(new List<string> { $"{what} en route : arrivée dans {GameConfig.Duration(GameRules.TravelSeconds(f, p))}." });
+            }
+            SelectFleet(null);
+        }
+
+        void SelectFleet(FleetData f)
+        {
+            ordering = f;
+            galaxy.SetSelectedFleet(f);
+            if (f == null)
+            {
+                banner.SetActive(false);
+                return;
+            }
+            Select(null);
+            bannerText.text = $"{GameConfig.Units[f.type].Name} : touchez une destination";
+            banner.SetActive(true);
+        }
+
+        void Select(StarData star)
+        {
+            if (star == null || selected == null || star.id != selected.id) page = PanelPage.Accueil;
+            selected = star;
+            RebuildStarPanel();
+        }
+
+        void StartOrder(FleetData f)
+        {
+            if (f.starId >= 0) cycleStarId = f.starId;
+            SelectFleet(f);
+        }
+
+        void CancelOrder() => SelectFleet(null);
+
+        void NextIdleShip()
+        {
+            var idle = s.fleets.Where(f => f.ownerId == Player.id && !f.IsMoving).OrderBy(f => f.id).ToList();
+            if (idle.Count == 0) return;
+            idleIndex = (idleIndex + 1) % idle.Count;
+            var f = idle[idleIndex];
+            camCtrl.FocusOn(f.Position);
+            if (f.starId >= 0) cycleStarId = f.starId;
+            SelectFleet(f);
+        }
+        /// <summary>Affiche des notifications (les plus récentes en bas, 5 au maximum).</summary>
+        public void ShowEvents(List<string> lines)
+        {
+            if (lines.Count == 0) return;
+            recentEvents.AddRange(lines);
+            while (recentEvents.Count > 5) recentEvents.RemoveAt(0);
+            eventsText.text = string.Join("\n", recentEvents.Select(l => "• " + l));
+            var rt = (RectTransform)eventsPanel.transform;
+            rt.sizeDelta = new Vector2(rt.sizeDelta.x, 40 + 36 * recentEvents.Count);
+            eventsPanel.SetActive(true);
+            eventsTimer = 6f;
+        }
+
+        // ---------------- Radars ----------------
+
+        void OpenRadar()
+        {
+            if (radarModal != null || menuModal != null) return;
+            var overlay = UIKit.Overlay(transform, new Color(0, 0, 0, 0.6f));
+            radarModal = overlay.gameObject;
+            var panel = UISkin.Panel(overlay.transform);
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 760));
+            var v = UIKit.VLayout(panel, 12);
+            v.padding = new RectOffset(60, 60, 34, 34);
+
+            UIKit.Size(UISkin.Text(panel.transform, "RADARS", 40, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle, TextAnchor.MiddleCenter), 50);
+            UIKit.Size(UISkin.Text(panel.transform, "La portée s'applique à toutes vos planètes.", 26, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter), 32);
+            radarList = UIKit.NewRect(panel.transform, "List");
+            UIKit.VLayout(radarList, 10);
+            UIKit.Size(radarList, 4 * 106 + 30);
+
+            var bottom = UIKit.Row(panel.transform, UIMetrics.MinTouch, 0);
+            bottom.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
+            UIKit.Size(UISkin.Button(bottom, "FERMER", CloseRadar, fontSize: UIMetrics.TextButton), -1, 260);
+
+            radarSignature = null;
+            UpdateRadarModal();
+        }
+
+        /// <summary>Utilisé par l'outil de captures automatiques.</summary>
+        public void DebugOpenRadar() => OpenRadar();
+
+        /// <summary>Utilisé par l'outil de captures automatiques (0 accueil, 1 production, 2 information).</summary>
+        public void DebugPage(int p) => SetPage((PanelPage)p);
+
+        /// <summary>Utilisé par l'outil de captures automatiques : fait défiler le panneau (1 = haut, 0 = bas).</summary>
+        public void DebugScroll(float pos) { var sr = starPanel.GetComponentInChildren<ScrollRect>(); if (sr != null) sr.verticalNormalizedPosition = pos; }
+
+        /// <summary>Utilisé par l'outil de captures automatiques : simule un toucher à une position du monde.</summary>
+        public void DebugTap(Vector2 world) => HandleTap(cam.WorldToScreenPoint(new Vector3(world.x, world.y, 0)));
+
+        void CloseRadar()
+        {
+            if (radarModal != null) Destroy(radarModal);
+            radarModal = null;
+        }
+
+        void UpdateRadarModal()
+        {
+            if (radarModal == null) return;
+            var e = Player;
+            string sig = $"{e.radarLevel}|{e.radarUpgrading}|{GameRules.CanUpgradeRadar(e, out _)}";
+            if (sig != radarSignature)
+            {
+                radarSignature = sig;
+                RebuildRadarList();
+            }
+            if (radarFill != null)
+            {
+                var next = GameRules.NextRadar(e);
+                if (next != null)
+                {
+                    radarFill.anchorMax = new Vector2(Mathf.Clamp01(e.radarProgress / next.UpgradeSeconds), 1);
+                    radarTime.text = GameConfig.Duration(next.UpgradeSeconds - e.radarProgress);
+                }
+            }
+        }
+
+        void RebuildRadarList()
+        {
+            UIKit.Clear(radarList);
+            radarFill = null;
+            var e = Player;
+            for (int i = 0; i < GameConfig.Radars.Length; i++)
+            {
+                var def = GameConfig.Radars[i];
+                var card = UIKit.Panel(radarList, i == e.radarLevel ? new Color(0.2f, 0.16f, 0.08f, 0.95f) : UIKit.CardColor, "Radar");
+                UIKit.Size(card, 106);
+                var h = UIKit.HLayout(card, 16);
+                h.padding = new RectOffset(28, 14, 5, 5);
+
+                string sub = $"Portée {def.Range:0}";
+                if (i == e.radarLevel + 1 && !e.radarUpgrading) sub += $"  •  {GameConfig.Duration(def.UpgradeSeconds)}";
+                if (i > e.radarLevel + 1) sub += $"  •  nécessite : {GameConfig.Radars[i - 1].Name}";
+                var text = $"{def.Name.ToUpperInvariant()}\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextDim)}>{sub}</color></size>";
+                UIKit.Size(UISkin.Text(card.transform, text, 32, i <= e.radarLevel ? UISkin.TextWarm : UISkin.TextSteel, UISkin.FontBold), -1, -1, 1);
+
+                if (i == e.radarLevel)
+                    UIKit.Size(UISkin.Text(card.transform, "ACTIF", 30, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 240);
+                else if (i < e.radarLevel)
+                    UIKit.Size(UISkin.Text(card.transform, "ACQUIS", 28, UISkin.TextDim, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 240);
+                else if (i == e.radarLevel + 1 && e.radarUpgrading)
+                    RadarProgress(card.transform);
+                else if (i == e.radarLevel + 1)
+                {
+                    var b = UISkin.Button(card.transform, GameConfig.Money(def.Cost), () =>
+                    {
+                        if (GameRules.StartRadarUpgrade(Player)) radarSignature = null;
+                    }, primary: true, fontSize: 28, wings: false);
+                    b.interactable = GameRules.CanUpgradeRadar(e, out _);
+                    UIKit.Size(b, -1, 240);
+                }
+                else
+                {
+                    var lockRow = UIKit.NewRect(card.transform, "Lock");
+                    UIKit.Size(lockRow, -1, 240);
+                    var img = UIKit.NewRect(lockRow, "Icon").gameObject.AddComponent<Image>();
+                    img.sprite = UISkin.Sprite("lock");
+                    img.preserveAspect = true;
+                    UIKit.Place(img.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40, 40));
+                }
+            }
+        }
+
+        void RadarProgress(Transform parent)
+        {
+            var holder = UIKit.NewRect(parent, "Progress");
+            UIKit.Size(holder, -1, 240);
+            radarTime = UISkin.Text(holder, "", 28, UISkin.TextWarm, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Stretch(radarTime.rectTransform, 0, 40, 0, 10);
+            var bar = UIKit.NewRect(holder, "Bar");
+            bar.anchorMin = new Vector2(0, 0.5f);
+            bar.anchorMax = new Vector2(1, 0.5f);
+            bar.sizeDelta = new Vector2(-20, 14);
+            bar.anchoredPosition = new Vector2(0, -22);
+            bar.gameObject.AddComponent<Image>().color = new Color(1, 1, 1, 0.1f);
+            radarFill = UIKit.NewRect(bar, "Fill");
+            radarFill.anchorMin = Vector2.zero;
+            radarFill.anchorMax = new Vector2(0, 1);
+            radarFill.offsetMin = radarFill.offsetMax = Vector2.zero;
+            radarFill.gameObject.AddComponent<Image>().color = UIKit.Gold;
+        }
+
+        // ---------------- Menu ----------------
+
+        void OpenMenu()
+        {
+            if (menuModal != null) return;
+            speedBeforeMenu = app.Speed;
+            app.Speed = 0; // le jeu se met en pause pendant le menu
+            RefreshSpeedButtons();
+
+            var overlay = UIKit.Overlay(transform, new Color(0, 0, 0, 0.6f));
+            menuModal = overlay.gameObject;
+            var panel = UISkin.Panel(overlay.transform);
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(600, 560));
+            var v = UIKit.VLayout(panel, UIMetrics.TouchGap, 0, TextAnchor.MiddleCenter);
+            v.padding = new RectOffset(90, 90, 40, 40);
+            UIKit.Size(UISkin.Text(panel.transform, "MENU", 44, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle, TextAnchor.MiddleCenter), 60);
+            UIKit.Size(UISkin.Button(panel.transform, "REPRENDRE", CloseMenu, primary: true, fontSize: UIMetrics.TextButton), 100);
+            UIKit.Size(UISkin.Button(panel.transform, "SAUVEGARDER", () =>
+            {
+                SaveSystem.Save(s);
+                CloseMenu();
+                ShowEvents(new List<string> { "Partie sauvegardée." });
+            }, fontSize: UIMetrics.TextButton), 100);
+            UIKit.Size(UISkin.Button(panel.transform, "QUITTER VERS LE HUB", () =>
+            {
+                SaveSystem.Save(s);
+                app.ShowHub();
+            }, fontSize: UIMetrics.TextButton), 100);
+        }
+
+        void CloseMenu()
+        {
+            if (menuModal != null) Destroy(menuModal);
+            menuModal = null;
+            app.Speed = speedBeforeMenu;
+            RefreshSpeedButtons();
+        }
+
+        public void FocusCapital()
+        {
+            var capital = s.Star(Player.capitalStarId);
+            if (capital == null) return;
+            camCtrl.FocusOn(capital.Position, true);
+            Select(capital);
+        }
+    }
+}
