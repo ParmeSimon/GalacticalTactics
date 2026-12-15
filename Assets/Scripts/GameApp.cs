@@ -72,6 +72,8 @@ namespace GalacticTactics
                 auth.VerifyStoredCredential(ok => { if (!ok) ShowLogin(); });
             }
             else ShowLogin();
+
+            IntroPlayer.PlayIfAvailable();
         }
 
         public void ShowLogin()

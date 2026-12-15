@@ -300,7 +300,7 @@ namespace GalacticTactics.View
                 sr.sharedMaterial = ProceduralArt.SpriteMaterial;
                 var ec = state.Empire(f.ownerId).color;
                 sr.color = Color.Lerp(ec, Color.white, 0.35f);
-                go.transform.localScale = Vector3.one * (f.type == UnitType.VaisseauColon ? 0.85f : 0.65f);
+                go.transform.localScale = Vector3.one * (f.type == UnitType.VaisseauColon ? 0.85f : GameConfig.Units[f.type].IsFighter ? 0.5f : f.Count > 1 ? 0.8f : 0.65f);
 
                 var lineGo = new GameObject("Route");
                 lineGo.transform.SetParent(go.transform, false);

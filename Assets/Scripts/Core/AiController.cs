@@ -62,9 +62,23 @@ namespace GalacticTactics.Core
                 if (yard != null) GameRules.Recruit(s, yard, UnitType.VaisseauColon);
             }
 
+            // Recherche : la technologie disponible la moins chère, et des laboratoires pour avancer.
+            if (string.IsNullOrEmpty(e.researching))
+            {
+                var tech = Research.Techs
+                    .Where(t => Research.CanResearch(s, e, t, out _) && e.money >= Research.CostLeft(e, t) + 30000)
+                    .OrderBy(t => t.Cost).FirstOrDefault();
+                if (tech != null) Research.Start(s, e, tech);
+            }
+            foreach (var (cat, wanted, margin) in new[] { (TechCategory.Batiments, 3, 70000), (TechCategory.Vaisseaux, 3, 80000), (TechCategory.Blindes, 1, 90000) })
+            {
+                var centre = Research.CentreOf(cat);
+                if (Research.Level(s, e, cat) < wanted && e.money > margin && !capital.IsQueued(centre))
+                    GameRules.Build(s, capital, centre);
+            }
+
             // Radar : amélioré quand il reste une bonne marge.
-            var nextRadar = GameRules.NextRadar(e);
-            if (nextRadar != null && e.money > nextRadar.Cost + 60000) GameRules.StartRadarUpgrade(e);
+            // (les radars s'améliorent par la recherche)
 
             // Défense : usine puis blindés à la capitale quand il y a de la marge.
             if (e.money > 90000 && !capital.Has(BuildingType.UsineBlindes))

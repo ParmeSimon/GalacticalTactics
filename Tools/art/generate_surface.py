@@ -733,26 +733,166 @@ def sky():
     img.save(os.path.join(OUT, "surface_ciel.png"))
 
 
+def labo_civil():
+    c = Iso(1, 170)
+    c.pad((130, 136, 146))
+    c.shadow(0.12, 0.12, 0.88, 0.7, 80)
+    c.box(0.12, 0.3, 0.88, 0.7, 0, 58, WHITE)
+    f = c.face_left(0.12, 0.88, 0.7, 0, 58)
+    c.windows(f, 5, 2, (140, 230, 220, 255), (60, 100, 110, 255), seed=21, lit=0.8)
+    c.rect_on(f, 0, 0.86, 1, 0.96, (40, 170, 160, 255))
+    fr = c.face_right(0.3, 0.7, 0.88, 0, 58)
+    c.windows(fr, 3, 2, (140, 230, 220, 255), (60, 100, 110, 255), seed=22, lit=0.7)
+    # observatoire
+    c.revolve(0.36, 0.22, 0, 80, lambda z: 0.17, (220, 224, 232))
+    c.sphere(0.36, 0.22, 84, 0.17, (200, 206, 216), gloss=0.35)
+    c.poly([(0.33, 0.12, 96), (0.4, 0.12, 96), (0.4, 0.32, 70), (0.33, 0.32, 70)], (40, 50, 70, 255))
+    # antenne parabolique
+    c.line((0.72, 0.45, 58), (0.72, 0.45, 82), (150, 156, 166, 255), 3)
+    c.ellipse(0.72, 0.45, 92, 20, 11, (236, 240, 246, 255))
+    c.ellipse(0.73, 0.46, 92, 14, 7, (190, 198, 210, 255))
+    c.save("bat_labo_civil")
+
+
+def labo_militaire():
+    c = Iso(1, 170)
+    c.pad((96, 102, 92), border=(70, 76, 66))
+    c.shadow(0.12, 0.12, 0.88, 0.75, 70)
+    olive = (88, 98, 80)
+    c.box(0.12, 0.2, 0.88, 0.75, 0, 46, olive)
+    f = c.face_left(0.12, 0.88, 0.75, 0, 46)
+    c.rect_on(f, 0, 0.0, 1, 0.12, (220, 180, 40, 255))
+    for u in range(8):
+        c.rect_on(f, u / 8, 0.0, u / 8 + 0.06, 0.12, (30, 30, 30, 255))
+    c.rect_on(f, 0.38, 0.12, 0.62, 0.7, (50, 56, 48, 255))
+    c.windows(f, 4, 1, (255, 110, 90, 255), (40, 44, 40, 255), v0=0.72, v1=0.92, seed=23, lit=0.6)
+    # radar tournant
+    c.revolve(0.62, 0.38, 46, 90, lambda z: 0.05, (110, 118, 104))
+    c.poly([(0.5, 0.3, 120), (0.76, 0.48, 120), (0.76, 0.48, 92), (0.5, 0.3, 92)], (200, 206, 196, 255), (90, 96, 86, 255), 1)
+    c.ellipse(0.62, 0.38, 124, 4, 4, (255, 70, 60, 255))
+    c.ellipse(0.62, 0.38, 124, 10, 10, (255, 70, 60, 90), blur=3)
+    # antennes
+    for x, y in ((0.22, 0.28), (0.3, 0.26)):
+        c.line((x, y, 46), (x, y, 110), (170, 176, 166, 255), 2)
+    c.save("bat_labo_militaire")
+
+
+def immeubles():
+    c = Iso(2, 300)
+    c.pad((120, 126, 136))
+    cols = [(214, 196, 170), (190, 200, 214), (226, 214, 190)]
+    for k, (x0, y0, x1, y1, h) in enumerate(((0.2, 0.2, 0.85, 0.85, 250), (1.15, 0.25, 1.8, 0.9, 190), (0.3, 1.15, 0.95, 1.8, 150), (1.15, 1.15, 1.8, 1.8, 110))):
+        col = cols[k % 3]
+        c.shadow(x0, y0, x1, y1, h * 0.5)
+        c.box(x0, y0, x1, y1, 0, h, col, top=shade(col, 0.95))
+        f = c.face_left(x0, x1, y1, 0, h)
+        c.windows(f, 4, int(h / 20), (255, 226, 160, 255), (70, 90, 120, 255), margin=0.08, gap=0.4, seed=30 + k, lit=0.5, v0=0.04, v1=0.96)
+        fr = c.face_right(y0, y1, x1, 0, h)
+        c.windows(fr, 4, int(h / 20), (240, 210, 150, 255), (60, 76, 104, 255), margin=0.08, gap=0.4, seed=40 + k, lit=0.45, v0=0.04, v1=0.96)
+        # balcons
+        for r in range(1, int(h / 20)):
+            v = r / int(h / 20)
+            c.rect_on(f, 0.04, v - 0.008, 0.96, v + 0.008, shade(col, 0.7))
+        c.box(x0 + 0.15, y0 + 0.15, x0 + 0.3, y0 + 0.3, h, h + 12, (150, 150, 156))
+    c.tree(1.0, 1.0, 0.9)
+    c.save("bat_immeubles")
+
+
+def ferme():
+    c = Iso(2, 120)
+    c.pad((150, 140, 120), border=(110, 100, 84))
+    for (x0, y0) in ((0.15, 0.15), (1.05, 0.15), (0.15, 1.05), (1.05, 1.05)):
+        x1, y1 = x0 + 0.8, y0 + 0.8
+        c.shadow(x0, y0, x1, y1, 30)
+        c.box(x0, y0, x1, y1, 0, 10, (180, 186, 196))
+        # rangées de cultures
+        for r in range(5):
+            yy = y0 + 0.1 + r * 0.14
+            c.poly([(x0 + 0.06, yy, 10.5), (x1 - 0.06, yy, 10.5), (x1 - 0.06, yy + 0.07, 10.5), (x0 + 0.06, yy + 0.07, 10.5)], (70, 160, 70, 255))
+        # serre vitrée (arrondie)
+        for k in range(8):
+            t0, t1 = k / 8, (k + 1) / 8
+            z0 = 10 + 40 * math.sin(math.pi * t0)
+            z1 = 10 + 40 * math.sin(math.pi * t1)
+            ya, yb = y0 + 0.8 * t0, y0 + 0.8 * t1
+            c.poly([(x0, ya, z0), (x1, ya, z0), (x1, yb, z1), (x0, yb, z1)], (170, 220, 240, 70 + k * 8), (230, 240, 250, 160), 1)
+        c.poly([(x1, y0, 10)] + [(x1, y0 + 0.8 * (k / 8), 10 + 40 * math.sin(math.pi * k / 8)) for k in range(9)], (190, 230, 245, 90), (230, 240, 250, 180), 1)
+    c.save("bat_ferme")
+
+
+def fusion():
+    c = Iso(2, 230)
+    c.pad((110, 116, 130))
+    c.shadow(0.3, 0.3, 1.7, 1.7, 120)
+    c.box(0.3, 0.3, 1.7, 1.7, 0, 30, (150, 158, 176))
+    f = c.face_left(0.3, 1.7, 1.7, 0, 30)
+    c.windows(f, 8, 1, (120, 220, 255, 255), (50, 60, 80, 255), seed=51, lit=0.9, v0=0.3, v1=0.75)
+    # tore
+    ring = []
+    for k in range(48):
+        a = 2 * math.pi * k / 48
+        ring.append((1.0 + math.cos(a) * 0.55, 1.0 + math.sin(a) * 0.55))
+    for k in range(48):
+        x, y = ring[k]
+        c.revolve(x, y, 30, 70, lambda z: 0.13 * math.sqrt(max(0, 1 - ((z - 50) / 20) ** 2)) + 0.02, (176, 186, 206))
+    c.ellipse(1.0, 1.0, 80, 120, 52, (120, 220, 255, 90), blur=10)
+    c.sphere(1.0, 1.0, 95, 0.22, (150, 235, 255), gloss=0.8, alpha=235)
+    c.ellipse(1.0, 1.0, 95, 70, 70, (120, 220, 255, 80), blur=12)
+    for a in (0.3, 2.4, 4.4):
+        x, y = 1.0 + math.cos(a) * 0.55, 1.0 + math.sin(a) * 0.55
+        c.line((x, y, 70), (1.0, 1.0, 95), (120, 220, 255, 200), 3)
+    c.save("bat_fusion")
+
+
+def stade():
+    c = Iso(2, 140)
+    c.pad((120, 126, 136))
+    c.ellipse(1.05, 1.05, 0, 230, 104, (0, 0, 0, 80), blur=6)
+    def projector(x, y):
+        c.line((x, y, 0), (x, y, 120), (150, 156, 166, 255), 3)
+        c.box(x - 0.05, y - 0.05, x + 0.05, y + 0.05, 120, 130, (230, 230, 210))
+        c.ellipse(x, y, 126, 14, 10, (255, 250, 200, 120), blur=4)
+    projector(0.2, 0.2)  # derrière le stade
+    c.revolve(1.0, 1.0, 0, 50, lambda z: 0.85 - z / 400, (196, 200, 210), top=(120, 124, 134, 255))
+    c.ellipse(1.0, 1.0, 50, 200, 88, (170, 60, 60, 255))
+    c.ellipse(1.0, 1.0, 50, 170, 74, (200, 90, 80, 255))
+    c.ellipse(1.0, 1.0, 50, 148, 64, (70, 160, 70, 255))
+    # lignes du terrain
+    c.ellipse(1.0, 1.0, 50.5, 30, 13, (230, 240, 230, 255))
+    c.ellipse(1.0, 1.0, 50.5, 26, 11, (70, 160, 70, 255))
+    c.line((0.6, 1.4, 50.5), (1.4, 0.6, 50.5), (230, 240, 230, 255), 2)
+    # projecteurs
+    for (x, y) in ((1.8, 0.2), (0.2, 1.8), (1.8, 1.8)):
+        projector(x, y)
+    c.save("bat_stade")
+
+
+def labo_vaisseaux():
+    c = Iso(1, 190)
+    c.pad((120, 126, 140))
+    c.shadow(0.12, 0.3, 0.85, 0.8, 80)
+    c.box(0.12, 0.4, 0.85, 0.8, 0, 52, (200, 208, 226))
+    f = c.face_left(0.12, 0.85, 0.8, 0, 52)
+    c.windows(f, 5, 2, (150, 190, 255, 255), (50, 64, 100, 255), seed=61, lit=0.8)
+    c.rect_on(f, 0, 0.86, 1, 0.96, (70, 100, 220, 255))
+    fr = c.face_right(0.4, 0.8, 0.85, 0, 52)
+    c.windows(fr, 3, 2, (150, 190, 255, 255), (50, 64, 100, 255), seed=62, lit=0.7)
+    # maquette de fusée sur son pas de tir
+    c.ellipse(0.3, 0.22, 0, 22, 10, (60, 64, 72, 255))
+    c.revolve(0.3, 0.22, 2, 120, lambda z: 0.07 if z < 95 else 0.07 * max(0.0, (120 - z) / 25), (236, 238, 244))
+    c.revolve(0.3, 0.22, 70, 78, lambda z: 0.072, (70, 100, 220))
+    for a in (0, 2.1, 4.2):
+        dx, dy = math.cos(a) * 0.1, math.sin(a) * 0.1
+        c.poly([(0.3, 0.22, 30), (0.3 + dx, 0.22 + dy, 2), (0.3 + dx * 0.6, 0.22 + dy * 0.6, 2)], (200, 60, 50, 255))
+    # antenne parabolique
+    c.line((0.66, 0.58, 52), (0.66, 0.58, 76), (150, 156, 166, 255), 3)
+    c.ellipse(0.66, 0.58, 86, 22, 12, (236, 240, 246, 255))
+    c.ellipse(0.67, 0.59, 86, 15, 8, (190, 198, 210, 255))
+    c.save("bat_labo_vaisseaux")
+
+
 if __name__ == "__main__":
-    for b in BIOMES:
-        for v in range(4):
-            tile(b, v)
-        rocks(b)
-        crater(b)
+    # Les sols, décors et bâtiments sont désormais rendus en 3D par Tools/art/blender_render.py.
+    # Ce script ne produit plus que le repère de sélection et le ciel de la vue planète.
     selection()
-    centre_colonie()
-    maisons()
-    restaurant()
-    hopital()
-    police()
-    pompiers()
-    parc()
-    solaire()
-    nucleaire()
-    affaires()
-    chantier_spatial()
-    usine()
-    bouclier()
-    construction(1)
-    construction(2)
     sky()

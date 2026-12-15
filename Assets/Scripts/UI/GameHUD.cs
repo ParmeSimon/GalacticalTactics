@@ -22,7 +22,8 @@ namespace GalacticTactics.UI
         Camera cam;
 
         Text moneyText, incomeText, clockText;
-        Button idleButton, radarButton;
+        Button idleButton, radarButton, researchButton;
+        GameObject researchModal;
         GameObject radarModal;
         RectTransform radarList;
         string radarSignature;
@@ -130,13 +131,15 @@ namespace GalacticTactics.UI
             // Bas droite : radar et vaisseaux inactifs.
             var tools = UIKit.NewRect(root, "Tools");
             toolsBar = tools.gameObject;
-            UIKit.Place(tools, new Vector2(1, 0), new Vector2(-16, 16), new Vector2(456, UIMetrics.MinTouch));
+            UIKit.Place(tools, new Vector2(1, 0), new Vector2(-16, 16), new Vector2(690, UIMetrics.MinTouch));
             var th = UIKit.HLayout(tools, 16);
             th.childForceExpandWidth = false;
+            researchButton = UISkin.Button(tools, "", OpenResearch, fontSize: 28, wings: false);
+            UIKit.Size(researchButton, -1, 250);
             radarButton = UISkin.Button(tools, "", OpenRadar, fontSize: 28, wings: false);
-            UIKit.Size(radarButton, -1, 200);
+            UIKit.Size(radarButton, -1, 190);
             idleButton = UISkin.Button(tools, "", NextIdleShip, fontSize: 28, wings: false);
-            UIKit.Size(idleButton, -1, 240);
+            UIKit.Size(idleButton, -1, 218);
             // Panneau de planète (droite)
             var sp2 = UISkin.Panel(root, "PlanetPanel");
             starPanel = sp2.rectTransform;
@@ -201,6 +204,7 @@ namespace GalacticTactics.UI
             clockText.color = app.Speed == 0 ? UIKit.Gold : UISkin.TextSteel;
 
             UIKit.SetLabel(radarButton, $"RADAR  {GameRules.CurrentRadar(Player).Range:0}");
+            UIKit.SetLabel(researchButton, string.IsNullOrEmpty(Player.researching) ? "RECHERCHE" : $"RECHERCHE {Research.Progress(Player) * 100:0} %");
             UpdateRadarModal();
 
             int idle = s.fleets.Count(f => f.ownerId == Player.id && !f.IsMoving);
@@ -212,7 +216,7 @@ namespace GalacticTactics.UI
             foreach (var (item, star, fill, time) in progressBars)
             {
                 fill.anchorMax = new Vector2(item.Ratio, 1);
-                float left = (item.total - item.progress) * 100f / Mathf.Max(1, star.fabrication);
+                float left = GameRules.RealSeconds(star, item.total - item.progress);
                 time.text = GameConfig.Duration(left);
             }
 
@@ -366,7 +370,7 @@ namespace GalacticTactics.UI
         void UpdatePlanetMenu()
         {
             bool show = surface == null && selected != null && selected.ownerId == Player.id && page == PanelPage.Accueil
-                        && ordering == null && menuModal == null && radarModal == null;
+                        && ordering == null && menuModal == null && radarModal == null && researchModal == null;
             if (planetMenu.gameObject.activeSelf != show) planetMenu.gameObject.SetActive(show);
             if (!show) return;
 
@@ -593,9 +597,18 @@ namespace GalacticTactics.UI
             UIKit.Size(UISkin.Text(starContent, title, 26, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle), 36);
         }
 
-        RectTransform ItemRow(string title, string subtitle, Color subColor)
+        RectTransform ItemRow(string title, string subtitle, Color subColor, string icon = null)
         {
             var row = UIKit.Row(starContent, 100);
+            var sprite = icon != null ? UISkin.Sprite(icon) : null;
+            if (sprite != null)
+            {
+                var img = UIKit.NewRect(row, "Icône").gameObject.AddComponent<Image>();
+                img.sprite = sprite;
+                img.preserveAspect = true;
+                img.raycastTarget = false;
+                UIKit.Size(img.rectTransform, 96, 96);
+            }
             var text = $"{title}\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(subColor)}>{subtitle}</color></size>";
             UIKit.Size(UISkin.Text(row, text, 30, UISkin.TextSteel, UISkin.FontBold), -1, -1, 1);
             return row;
@@ -635,18 +648,28 @@ namespace GalacticTactics.UI
             if (def.Unique && st.Has(def.Type)) { UIKit.Size(UISkin.Text(row, "CONSTRUIT", 26, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190); return; }
             if (def.Unique && st.IsQueued(def.Type)) { UIKit.Size(UISkin.Text(row, "EN FILE", 26, UIKit.Accent, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190); return; }
 
+            bool can = GameRules.CanBuild(s, st, def.Type, out var reason);
+            if (reason != null && reason.StartsWith("Recherche"))
+            {
+                UIKit.Size(UISkin.Text(row, reason, UIMetrics.TextMin, UIKit.Bad, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190);
+                return;
+            }
             var b = UISkin.Button(row, GameConfig.Money(def.Cost), () => { if (GameRules.Build(s, st, def.Type)) RebuildStarPanel(); },
                 fontSize: 26, wings: false);
-            b.interactable = GameRules.CanBuild(s, st, def.Type, out _);
+            b.interactable = can;
             UIKit.Size(b, -1, 190);
         }
 
         void UnitRow(StarData st, UnitDef def)
         {
             bool can = GameRules.CanRecruit(s, st, def.Type, out var reason);
-            bool missing = reason != null && reason.StartsWith("Nécessite");
-            string sub = missing ? reason : $"{def.Description}  •  {Seconds(st, def.BuildSeconds)}";
-            var row = ItemRow(def.Name, sub, missing ? UIKit.Bad : UISkin.TextDim);
+            bool missing = reason != null && (reason.StartsWith("Nécessite") || reason.StartsWith("Recherche"));
+            // Vaisseaux : caractéristiques au lieu de la description (une seule ligne lisible).
+            string sub = missing ? reason
+                : def.IsShip && def.Type != UnitType.VaisseauColon
+                    ? $"Vit. {def.SpeedClass} • Att. {def.Attack} • Coque {def.Hull} • {Seconds(st, def.BuildSeconds)}"
+                    : $"{def.Description}  •  {Seconds(st, def.BuildSeconds)}";
+            var row = ItemRow(def.Name, sub, missing ? UIKit.Bad : UISkin.TextDim, def.Icon != null ? "vaisseau_" + def.Icon : null);
             var b = UISkin.Button(row, GameConfig.Money(def.Cost), () => { if (GameRules.Recruit(s, st, def.Type)) RebuildStarPanel(); },
                 fontSize: 26, wings: false);
             b.interactable = can;
@@ -656,7 +679,8 @@ namespace GalacticTactics.UI
         void ShipRow(FleetData f)
         {
             var def = GameConfig.Units[f.type];
-            var row = ItemRow(def.Name, $"Radar {GameConfig.RadarShip:0}  •  vitesse {def.Speed:0.0}", UISkin.TextDim);
+            var row = ItemRow(GameRules.FleetName(f), $"{GameRules.Composition(f)}  •  vitesse {GameRules.SpeedClass(f)}  •  radar {GameConfig.RadarShip:0}",
+                UISkin.TextDim, def.Icon != null ? "vaisseau_" + def.Icon : null);
             UIKit.Size(UISkin.Button(row, "ENVOYER", () => StartOrder(f), primary: true, fontSize: 26, wings: false), -1, 190);
         }
 
@@ -664,7 +688,7 @@ namespace GalacticTactics.UI
 
         void HandleTap(Vector2 screenPos)
         {
-            if (menuModal != null || radarModal != null) return;
+            if (menuModal != null || radarModal != null || researchModal != null) return;
             Vector2 world = cam.ScreenToWorldPoint(screenPos);
             // Rayon de sélection ≥ 22 pt (cible de 44 pt) : 12 % de la demi-hauteur visible.
             float radius = Mathf.Max(1.5f, cam.orthographicSize * 0.12f);
@@ -713,7 +737,7 @@ namespace GalacticTactics.UI
         void SendSelectedFleet(StarData star, Vector2 world)
         {
             var f = ordering;
-            string what = GameConfig.Units[f.type].Name;
+            string what = GameRules.FleetName(f);
             if (star != null)
             {
                 GameRules.OrderMove(f, star);
@@ -740,7 +764,7 @@ namespace GalacticTactics.UI
                 return;
             }
             Select(null);
-            bannerText.text = $"{GameConfig.Units[f.type].Name} : touchez une destination";
+            bannerText.text = $"{GameRules.FleetName(f)} (vitesse {GameRules.SpeedClass(f)}) : touchez une destination";
             banner.SetActive(true);
         }
 
@@ -784,28 +808,35 @@ namespace GalacticTactics.UI
 
         // ---------------- Radars ----------------
 
+        void OpenResearch() => OpenResearch(null);
+
+        void OpenResearch(string selectId)
+        {
+            if (researchModal != null || radarModal != null || menuModal != null) return;
+            var screen = ResearchScreen.Create(transform, s, CloseResearch);
+            if (selectId != null) screen.DebugSelect(selectId);
+            researchModal = screen.gameObject;
+        }
+
+        void CloseResearch()
+        {
+            if (researchModal != null) Destroy(researchModal);
+            researchModal = null;
+        }
+
+        public ResearchScreen DebugOpenResearch()
+        {
+            OpenResearch();
+            return researchModal != null ? researchModal.GetComponent<ResearchScreen>() : null;
+        }
+
+        public void DebugCloseResearch() => CloseResearch();
+
+        /// <summary>Les radars s'améliorent par la recherche (domaine vaisseaux) : ouvre l'arbre sur le prochain radar.</summary>
         void OpenRadar()
         {
-            if (radarModal != null || menuModal != null) return;
-            var overlay = UIKit.Overlay(transform, new Color(0, 0, 0, 0.6f));
-            radarModal = overlay.gameObject;
-            var panel = UISkin.Panel(overlay.transform);
-            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 760));
-            var v = UIKit.VLayout(panel, 12);
-            v.padding = new RectOffset(60, 60, 34, 34);
-
-            UIKit.Size(UISkin.Text(panel.transform, "RADARS", 40, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle, TextAnchor.MiddleCenter), 50);
-            UIKit.Size(UISkin.Text(panel.transform, "La portée s'applique à toutes vos planètes.", 26, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter), 32);
-            radarList = UIKit.NewRect(panel.transform, "List");
-            UIKit.VLayout(radarList, 10);
-            UIKit.Size(radarList, 4 * 106 + 30);
-
-            var bottom = UIKit.Row(panel.transform, UIMetrics.MinTouch, 0);
-            bottom.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
-            UIKit.Size(UISkin.Button(bottom, "FERMER", CloseRadar, fontSize: UIMetrics.TextButton), -1, 260);
-
-            radarSignature = null;
-            UpdateRadarModal();
+            var next = Research.Techs.Where(t => t.RadarLevel > Player.radarLevel).OrderBy(t => t.RadarLevel).FirstOrDefault();
+            OpenResearch(next?.Id ?? "radar4");
         }
 
         /// <summary>Utilisé par l'outil de captures automatiques.</summary>

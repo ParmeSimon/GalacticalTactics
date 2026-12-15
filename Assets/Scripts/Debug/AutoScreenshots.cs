@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using GalacticTactics.Core;
 using UnityEngine;
@@ -65,7 +66,42 @@ namespace GalacticTactics.DebugTools
             app.Hud.DebugScroll(0f);
             yield return new WaitForSeconds(0.3f);
             yield return Shot("3c3_information_bas");
+
+            // Tous les vaisseaux de guerre en production (recherches débloquées pour la capture).
+            foreach (var id in new[] { "spatial", "laser", "chasseurs", "propulsion", "croiseur", "champs", "particules", "amiral" })
+                if (!app.State.Player.techs.Contains(id)) app.State.Player.techs.Add(id);
+            app.Hud.DebugPage(1);
+            yield return new WaitForSeconds(0.3f);
+            app.Hud.DebugScroll(0f);
+            yield return new WaitForSeconds(0.3f);
+            yield return Shot("3d_production_vaisseaux");
+            // Règle de vitesse des flottes (journal) : le plus lent des navires principaux, les chasseurs suivent.
+            foreach (var comp in new[]
+                     {
+                         new[] { UnitType.Chasseur, UnitType.Intercepteur },
+                         new[] { UnitType.Corvette, UnitType.Chasseur },
+                         new[] { UnitType.Destroyer, UnitType.DestroyerLourd, UnitType.Chasseur },
+                         new[] { UnitType.VaisseauAmiral, UnitType.Corvette, UnitType.SuperChasseur },
+                     })
+            {
+                var f = new FleetData { type = comp[0], ships = new List<UnitType>(comp) };
+                Debug.Log($"VITESSE {GameRules.Composition(f)} => {GameRules.SpeedClass(f)}");
+            }
             app.Hud.DebugPage(0);
+
+            // Arbre de recherche.
+            var rs = app.Hud.DebugOpenResearch();
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("7a_recherche");
+            rs.DebugSelect("medecine");
+            yield return new WaitForSeconds(0.2f);
+            var player = app.State.Player;
+            Research.Start(app.State, player, Research.Get("medecine"));
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("7b_recherche_en_cours");
+            app.Hud.DebugCloseResearch();
+            yield return new WaitForSeconds(0.3f);
+            yield return Shot("7c_hud_recherche");
 
             // Carte de la capitale.
             var capital = app.State.Star(app.State.Player.capitalStarId);
@@ -75,6 +111,14 @@ namespace GalacticTactics.DebugTools
             app.Hud.SurfaceView.DebugZoom(0.5f);
             yield return new WaitForSeconds(0.3f);
             yield return Shot("6b_planete_vue_large");
+            app.Hud.SurfaceView.DebugZoom(0.28f);
+            yield return new WaitForSeconds(0.3f);
+            yield return Shot("6b1_carte_entiere");
+            app.Hud.SurfaceView.DebugZoom(1.6f);
+            app.Hud.SurfaceView.DebugRotate(120f);
+            yield return new WaitForSeconds(0.3f);
+            yield return Shot("6b2_gros_plan_rotation");
+            app.Hud.SurfaceView.DebugRotate(-120f);
             app.Hud.SurfaceView.DebugZoom(1.3f);
             app.Hud.SurfaceView.DebugSelectBuilding(BuildingType.CentraleNucleaire);
             yield return new WaitForSeconds(0.3f);
@@ -87,8 +131,39 @@ namespace GalacticTactics.DebugTools
             yield return new WaitForSeconds(1.5f);
             app.Speed = 1f;
             yield return Shot("6e_chantier");
+            app.Hud.SurfaceView.DebugZoom(0.6f);
+            app.Hud.SurfaceView.DebugNight(true);
+            yield return new WaitForSeconds(0.3f);
+            yield return Shot("6f_nuit");
             app.Hud.CloseSurface();
             yield return new WaitForSeconds(0.5f);
+
+            // Un aperçu de chaque type de planète (colonies de démonstration).
+            var seen = new HashSet<Biome>();
+            foreach (var star in app.State.stars)
+            {
+                if (star.isCapital) continue;
+                var biome = Surface.Get(app.State, star).Biome;
+                if (!seen.Add(biome)) continue;
+                star.ownerId = app.State.playerEmpireId;
+                star.buildings.Clear();
+                star.buildingTiles.Clear();
+                foreach (var b in new[] { BuildingType.CentreColonie, BuildingType.Maisons, BuildingType.Maisons, BuildingType.Restaurant,
+                             BuildingType.CentraleSolaire, BuildingType.Parc, BuildingType.Hopital, BuildingType.PostePolice })
+                    Surface.AddBuilding(app.State, star, b);
+                app.Hud.DebugGoToPlanet(star);
+                yield return new WaitForSeconds(0.4f);
+                app.Hud.SurfaceView.DebugZoom(0.55f);
+                yield return new WaitForSeconds(0.3f);
+                yield return Shot("6g_" + Surface.BiomeKey(biome));
+                app.Hud.SurfaceView.DebugZoom(0.28f);
+                yield return new WaitForSeconds(0.3f);
+                yield return Shot("6h_" + Surface.BiomeKey(biome) + "_entier");
+                File.WriteAllBytes(Path.Combine(dir, "relief_" + Surface.BiomeKey(biome) + ".png"),
+                    Relief.DebugTexture(Surface.Get(app.State, star)).EncodeToPNG());
+                app.Hud.CloseSurface();
+                yield return new WaitForSeconds(0.3f);
+            }
 
             // Toucher la capitale : 1er toucher = le vaisseau en orbite, 2e = la planète.
             var capStar = app.State.Star(app.State.Player.capitalStarId);
@@ -128,7 +203,7 @@ namespace GalacticTactics.DebugTools
             var home = app.State.Star(app.State.Player.capitalStarId);
             app.State.fleets.Add(new FleetData
             {
-                id = app.State.nextFleetId++, ownerId = app.State.playerEmpireId, type = UnitType.Fregate,
+                id = app.State.nextFleetId++, ownerId = app.State.playerEmpireId, type = UnitType.Corvette,
                 x = home.x + 8f, y = home.y + 1f, starId = -1, targetStarId = home.id,
             });
             app.Speed = 0f;

@@ -9,8 +9,14 @@ namespace GalacticTactics.Core
     {
         CentreColonie, Maisons, Restaurant, Hopital, PostePolice, CasernePompiers, Parc,
         CentraleSolaire, CentraleNucleaire, CentreAffaires, ChantierSpatial, UsineBlindes, BouclierPlanetaire,
+        RechercheBatiments, RechercheVaisseaux, RechercheBlindes, Immeubles, FermeHydroponique, CentraleFusion, Stade,
     }
-    public enum UnitType { Blinde, VaisseauColon, Fregate }
+    // Valeurs fixes (sauvegardes) : 2 et 3 reprennent l'ancienne frégate et l'ancien croiseur.
+    public enum UnitType
+    {
+        Blinde = 0, VaisseauColon = 1, Corvette = 2, Destroyer = 3,
+        Chasseur = 4, SuperChasseur = 5, Intercepteur = 6, CorvetteLourde = 7, DestroyerLourd = 8, VaisseauAmiral = 9,
+    }
     public enum StarClass { Jaune, Orange, Rouge, Blanche, Bleue }
 
     public class BuildingDef
@@ -58,8 +64,14 @@ namespace GalacticTactics.Core
         public long UpkeepPerMin;
         public BuildingType RequiredBuilding;
         public bool IsShip;
-        public float Speed;        // unités de carte par seconde (vitesse x1)
+        public bool IsFighter;     // petit vaisseau (chasseur, super chasseur, intercepteur)
+        public int SpeedClass;     // vitesse 6, 8, 10 ou 12
+        public int Attack, Hull;   // puissance de feu et solidité (combats)
+        public string Icon;        // image UI/vaisseau_<Icon>
         public float BuildSeconds; // à fabrication 100 %
+
+        /// <summary>Unités de carte par seconde (vitesse x1) : la classe de vitesse divisée par 10.</summary>
+        public float Speed => SpeedClass * 0.1f;
     }
 
     /// <summary>
@@ -160,6 +172,52 @@ namespace GalacticTactics.Core
                 Workers = 250_000, Energy = 30,
             },
 
+            [BuildingType.Immeubles] = new BuildingDef
+            {
+                Type = BuildingType.Immeubles, Name = "Immeubles", Sprite = "immeubles", Size = 2, Unique = false, Infrastructure = true,
+                Description = "Logement : 8 M hab.", Cost = 30000, UpkeepPerMin = 500, BuildSeconds = 60,
+                Workers = 60_000, Energy = -3, Housing = 8_000_000,
+            },
+            [BuildingType.FermeHydroponique] = new BuildingDef
+            {
+                Type = BuildingType.FermeHydroponique, Name = "Ferme hydroponique", Sprite = "ferme", Size = 2, Unique = false, Infrastructure = true,
+                Description = "Nourriture : 7 M hab.", Cost = 30000, UpkeepPerMin = 400, BuildSeconds = 60,
+                Workers = 200_000, Energy = -4, Food = 7_000_000,
+            },
+            [BuildingType.Stade] = new BuildingDef
+            {
+                Type = BuildingType.Stade, Name = "Stade", Sprite = "stade", Size = 2, Unique = false, Infrastructure = true,
+                Description = "Moral : +8", Cost = 35000, UpkeepPerMin = 600, BuildSeconds = 70,
+                Workers = 80_000, Energy = -2, Morale = 8,
+            },
+            [BuildingType.CentraleFusion] = new BuildingDef
+            {
+                Type = BuildingType.CentraleFusion, Name = "Centrale à fusion", Sprite = "fusion", Size = 2, Unique = false, Infrastructure = true,
+                Description = "Énergie : +70", Cost = 90000, UpkeepPerMin = 1200, BuildSeconds = 140,
+                Workers = 300_000, Energy = 70,
+            },
+
+            // ---- Recherche ----
+            // Chaque centre ajoute 1 au niveau technique de son domaine, dans tout l'empire.
+            [BuildingType.RechercheBatiments] = new BuildingDef
+            {
+                Type = BuildingType.RechercheBatiments, Name = "Centre R&D bâtiments", Sprite = "labo_civil", Unique = false,
+                Description = "Niveau technique bâtiments +1", Cost = 20000, UpkeepPerMin = 500, BuildSeconds = 45,
+                Workers = 150_000, Energy = -3,
+            },
+            [BuildingType.RechercheVaisseaux] = new BuildingDef
+            {
+                Type = BuildingType.RechercheVaisseaux, Name = "Centre R&D vaisseaux", Sprite = "labo_vaisseaux", Unique = false,
+                Description = "Niveau technique vaisseaux +1", Cost = 25000, UpkeepPerMin = 600, BuildSeconds = 50,
+                Workers = 180_000, Energy = -4,
+            },
+            [BuildingType.RechercheBlindes] = new BuildingDef
+            {
+                Type = BuildingType.RechercheBlindes, Name = "Centre R&D blindés", Sprite = "labo_militaire", Unique = false,
+                Description = "Niveau technique blindés +1", Cost = 20000, UpkeepPerMin = 500, BuildSeconds = 45,
+                Workers = 150_000, Energy = -3,
+            },
+
             // ---- Économie et défense ----
             [BuildingType.CentreAffaires] = new BuildingDef
             {
@@ -195,18 +253,36 @@ namespace GalacticTactics.Core
                 Description = "Défend la planète au sol", Cost = 8000, UpkeepPerMin = 300, BuildSeconds = 15,
                 RequiredBuilding = BuildingType.UsineBlindes, IsShip = false,
             },
-            [UnitType.VaisseauColon] = new UnitDef
-            {
-                Type = UnitType.VaisseauColon, Name = "Vaisseau colon",
-                Description = "Colonise une planète libre", Cost = 40000, UpkeepPerMin = 800, BuildSeconds = 45,
-                RequiredBuilding = BuildingType.ChantierSpatial, IsShip = true, Speed = 0.8f,
-            },
-            [UnitType.Fregate] = new UnitDef
-            {
-                Type = UnitType.Fregate, Name = "Frégate",
-                Description = "Vaisseau de guerre léger", Cost = 25000, UpkeepPerMin = 800, BuildSeconds = 30,
-                RequiredBuilding = BuildingType.ChantierSpatial, IsShip = true, Speed = 1.2f,
-            },
+            [UnitType.VaisseauColon] = Ship(UnitType.VaisseauColon, "Vaisseau colon", "colon", "Colonise une planète libre",
+                40000, 800, 45, speed: 8, attack: 0, hull: 120),
+
+            // Petits vaisseaux : vitesse 6 seuls, mais ils suivent la vitesse des navires principaux de leur flotte.
+            [UnitType.Chasseur] = Ship(UnitType.Chasseur, "Chasseur", "chasseur", "Petit vaisseau d'escorte, rapide à produire",
+                6000, 150, 12, speed: 6, attack: 4, hull: 20, fighter: true),
+            [UnitType.SuperChasseur] = Ship(UnitType.SuperChasseur, "Super chasseur", "super_chasseur", "Chasseur lourdement armé",
+                10000, 250, 18, speed: 6, attack: 7, hull: 35, fighter: true),
+            [UnitType.Intercepteur] = Ship(UnitType.Intercepteur, "Intercepteur", "intercepteur", "Chasse les chasseurs ennemis",
+                9000, 220, 15, speed: 6, attack: 6, hull: 25, fighter: true),
+
+            // Navires principaux : la flotte avance à la vitesse du plus lent d'entre eux.
+            [UnitType.Corvette] = Ship(UnitType.Corvette, "Corvette", "corvette", "Navire principal léger et très rapide",
+                22000, 600, 30, speed: 12, attack: 18, hull: 150),
+            [UnitType.CorvetteLourde] = Ship(UnitType.CorvetteLourde, "Corvette lourde", "corvette_lourde", "Corvette blindée, plus de canons",
+                38000, 1000, 45, speed: 10, attack: 30, hull: 260),
+            [UnitType.Destroyer] = Ship(UnitType.Destroyer, "Destroyer", "destroyer", "Navire de ligne, gros dégâts",
+                60000, 1600, 70, speed: 10, attack: 55, hull: 500),
+            [UnitType.DestroyerLourd] = Ship(UnitType.DestroyerLourd, "Destroyer lourd", "destroyer_lourd", "Cuirassé de ligne, très gros dégâts",
+                95000, 2500, 100, speed: 8, attack: 90, hull: 850),
+            [UnitType.VaisseauAmiral] = Ship(UnitType.VaisseauAmiral, "Vaisseau amiral", "amiral", "Le plus puissant navire de la flotte",
+                220000, 5000, 180, speed: 6, attack: 200, hull: 2200),
+        };
+
+        static UnitDef Ship(UnitType t, string name, string icon, string description, long cost, long upkeep, float seconds,
+            int speed, int attack, int hull, bool fighter = false) => new()
+        {
+            Type = t, Name = name, Icon = icon, Description = description, Cost = cost, UpkeepPerMin = upkeep, BuildSeconds = seconds,
+            RequiredBuilding = BuildingType.ChantierSpatial, IsShip = true, IsFighter = fighter, SpeedClass = speed,
+            Attack = attack, Hull = hull,
         };
 
         /// <summary>Carte deux fois plus grande qu'avant pour espacer les planètes.</summary>

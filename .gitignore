@@ -23,3 +23,7 @@ crashlytics-build.properties
 .DS_Store
 Thumbs.db
 __pycache__/
+
+# Sauvegardes de récupération de l'éditeur Unity
+/[Aa]ssets/_Recovery/
+/[Aa]ssets/_Recovery.meta

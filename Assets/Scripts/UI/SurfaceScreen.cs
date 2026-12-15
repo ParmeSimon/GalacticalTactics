@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using GalacticTactics.Core;
+using GalacticTactics.View;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -9,47 +10,50 @@ using UnityEngine.UI;
 namespace GalacticTactics.UI
 {
     /// <summary>
-    /// Carte d'une planète en vue isométrique : terrain, obstacles, bâtiments et chantiers.
-    /// On y choisit l'emplacement des nouveaux bâtiments, on consulte et on démolit les bâtiments existants.
-    /// Glisser pour se déplacer, pincer (ou molette) pour zoomer, toucher pour choisir.
+    /// Colonie en vue 3D : terrain en relief, bâtiments, routes, cycle jour / nuit (rendu par ColonyView3D),
+    /// avec par-dessus les panneaux de construction et d'information.
+    /// Glisser pour se déplacer, pincer (ou molette) pour zoomer, tourner à deux doigts (ou clic droit) pour pivoter,
+    /// toucher pour choisir.
     /// </summary>
     public class SurfaceScreen : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerClickHandler, IScrollHandler
     {
-        // Taille d'une case dans l'interface (les visuels sont dessinés au double).
-        const float TileW = 128f, TileH = 64f;
-        const float MinZoom = 0.45f, MaxZoom = 2.2f;
+        // Cycle jour / nuit (secondes réelles) : jour, crépuscule, nuit, aube.
+        const float DayEnd = 80f, DuskEnd = 95f, NightEnd = 135f, Cycle = 150f;
 
         GameState s;
         StarData st;
         PlanetSurface map;
         Action onClose;
         Canvas canvas;
+        RectTransform root;
+        ColonyView3D view;
 
-        RectTransform world, tilesLayer, marksLayer, objectsLayer, overlayLayer;
-        float zoom = 1f;
         bool dragging;
-        float pinchDistance;
+        float pinchDistance, pinchAngle;
 
         // Interface
         Text titleText, subtitleText, popText, needsText;
-        RectTransform infoCard, infoContent;
+        RectTransform infoCard, infoContent, barsLayer;
         readonly List<(BuildingDef def, Button button, Image frame, Text sub)> cards = new();
         readonly List<Action> liveUpdates = new();
-        readonly List<(ProductionItem q, RectTransform fill)> siteBars = new();
+        readonly List<(ProductionItem q, RectTransform bar, RectTransform fill)> siteBars = new();
 
         // Placement d'un nouveau bâtiment
         BuildingType? placing;
         Vector2Int ghostAt;
-        Image ghostImage, ghostMark;
 
         // Sélection d'un bâtiment existant ou d'un chantier
         int selectedIndex = -1;
         ProductionItem selectedSite;
-        Image selectionMark;
 
         string objectsSignature, infoSignature;
 
+        Text nightLabel;
+        float phase;
+        public float Night { get; private set; }
+
         public StarData Star => st;
+        public ColonyView3D View3D => view;
 
         public static SurfaceScreen Create(RectTransform parent, GameState s, StarData st, Action onClose)
         {
@@ -61,6 +65,7 @@ namespace GalacticTactics.UI
             screen.onClose = onClose;
             screen.map = Surface.Get(s, st);
             screen.canvas = parent.GetComponentInParent<Canvas>().rootCanvas;
+            screen.root = rt;
             screen.Build(rt);
             return screen;
         }
@@ -69,30 +74,13 @@ namespace GalacticTactics.UI
 
         void Build(RectTransform root)
         {
-            // Ciel (reçoit aussi les gestes sur la carte).
-            var sky = root.gameObject.AddComponent<Image>();
-            sky.sprite = UISkin.Sprite("surface_ciel");
-            sky.color = Color.white;
+            view = ColonyView3D.Create(s, st);
 
-            world = UIKit.NewRect(root, "World");
-            world.anchorMin = world.anchorMax = new Vector2(0.5f, 0.5f);
-            world.pivot = new Vector2(0.5f, 0.5f);
-            world.sizeDelta = Vector2.zero;
-            tilesLayer = Layer("Tiles");
-            marksLayer = Layer("Marks");
-            objectsLayer = Layer("Objects");
-            overlayLayer = Layer("Overlay");
-            BuildTiles();
+            // Surface invisible qui reçoit les gestes sur la scène 3D.
+            var catcher = root.gameObject.AddComponent<Image>();
+            catcher.color = new Color(0, 0, 0, 0);
 
-            selectionMark = MarkImage();
-            selectionMark.color = new Color(0.45f, 0.85f, 1f, 0.95f);
-            selectionMark.gameObject.SetActive(false);
-            ghostMark = MarkImage();
-            ghostMark.gameObject.SetActive(false);
-            ghostImage = UIKit.NewRect(overlayLayer, "Ghost").gameObject.AddComponent<Image>();
-            ghostImage.raycastTarget = false;
-            ghostImage.rectTransform.pivot = new Vector2(0.5f, 0f);
-            ghostImage.gameObject.SetActive(false);
+            barsLayer = UIKit.Stretch(UIKit.NewRect(root, "SiteBars"));
 
             BuildSummary(root);
             BuildBuildList(root);
@@ -101,65 +89,19 @@ namespace GalacticTactics.UI
             // Retour à la galaxie (à gauche du bouton MENU du HUD).
             var back = UISkin.Button(root, "GALAXIE", Close, fontSize: 30, wings: false);
             UIKit.Place((RectTransform)back.transform, new Vector2(1, 1), new Vector2(-198, -20), new Vector2(210, UIMetrics.MinTouch));
+            var dayNight = UISkin.Button(root, "NUIT", ToggleNight, fontSize: 28, wings: false);
+            UIKit.Place((RectTransform)dayNight.transform, new Vector2(1, 1), new Vector2(-424, -20), new Vector2(170, UIMetrics.MinTouch));
+            nightLabel = dayNight.GetComponentInChildren<Text>();
 
-            // Vue de départ : centrée sur le centre de la colonie.
-            ApplyZoom();
-            var c = Center(map.Center.x + 0.5f, map.Center.y + 0.5f);
-            world.anchoredPosition = new Vector2(-c.x * zoom - 150f, -c.y * zoom);
-            ClampPan();
             RebuildObjects();
         }
 
-        RectTransform Layer(string name)
+        void OnDestroy()
         {
-            var rt = UIKit.NewRect(world, name);
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = Vector2.zero;
-            return rt;
+            if (view != null) Destroy(view.gameObject);
         }
 
-        Image MarkImage()
-        {
-            var img = UIKit.NewRect(marksLayer, "Mark").gameObject.AddComponent<Image>();
-            img.sprite = UISkin.Sprite("sol_selection");
-            img.raycastTarget = false;
-            return img;
-        }
-
-        /// <summary>Centre d'une case (ou d'un point en coordonnées de case) dans le repère de la carte.</summary>
-        Vector2 Center(float i, float j)
-        {
-            float c = (map.Size - 1) * 0.5f;
-            return new Vector2((i - j) * TileW * 0.5f, -(i + j - 2 * c) * TileH * 0.5f);
-        }
-
-        /// <summary>Sommet bas de l'emprise d'un objet de size x size cases posé en (i, j).</summary>
-        Vector2 Foot(Vector2Int at, int size) => Center(at.x + size - 1, at.y + size - 1) + new Vector2(0, -TileH * 0.5f);
-
-        Vector2 FootprintCenter(Vector2Int at, int size) => Center(at.x + (size - 1) * 0.5f, at.y + (size - 1) * 0.5f);
-
-        void BuildTiles()
-        {
-            string biome = Surface.BiomeKey(map.Biome);
-            var order = new List<Vector2Int>();
-            for (int y = 0; y < map.Size; y++)
-            for (int x = 0; x < map.Size; x++)
-                if (map.IsLand(x, y)) order.Add(new Vector2Int(x, y));
-            order.Sort((a, b) => (a.x + a.y).CompareTo(b.x + b.y) != 0 ? (a.x + a.y).CompareTo(b.x + b.y) : a.x.CompareTo(b.x));
-            foreach (var t in order)
-            {
-                var img = UIKit.NewRect(tilesLayer, "Tile").gameObject.AddComponent<Image>();
-                img.sprite = UISkin.Sprite($"sol_{biome}_{map.Variant[t.y * map.Size + t.x]}");
-                img.raycastTarget = false;
-                var rt = img.rectTransform;
-                float h = img.sprite != null ? img.sprite.rect.height * 0.5f : 84f;
-                rt.sizeDelta = new Vector2(TileW, h);
-                rt.pivot = new Vector2(0.5f, (h - TileH * 0.5f) / h);
-                rt.anchoredPosition = Center(t.x, t.y);
-            }
-        }
-
-        // ---------------- Objets (obstacles, bâtiments, chantiers) ----------------
+        // ---------------- Objets ----------------
 
         string ObjectsSignature()
         {
@@ -173,69 +115,25 @@ namespace GalacticTactics.UI
         void RebuildObjects()
         {
             objectsSignature = ObjectsSignature();
-            UIKit.Clear(objectsLayer);
-            foreach (Transform child in overlayLayer) if (child != ghostImage.transform) Destroy(child.gameObject);
+            view.RebuildObjects();
+            UIKit.Clear(barsLayer);
             siteBars.Clear();
-
-            var items = new List<(int key, Action create)>();
-            string biome = Surface.BiomeKey(map.Biome);
-            for (int y = 0; y < map.Size; y++)
-            for (int x = 0; x < map.Size; x++)
-            {
-                int d = map.DecorAt(x, y);
-                if (d == 0) continue;
-                var at = new Vector2Int(x, y);
-                string sprite = d == 1 ? $"deco_rocher_{biome}" : $"deco_cratere_{biome}";
-                items.Add((SortKey(at, 1), () => Sprite(objectsLayer, sprite, Foot(at, 1))));
-            }
-            for (int i = 0; i < st.buildings.Count && i < st.buildingTiles.Count; i++)
-            {
-                var def = GameConfig.Buildings[st.buildings[i]];
-                var at = st.buildingTiles[i];
-                items.Add((SortKey(at, def.Size), () => Sprite(objectsLayer, "bat_" + def.Sprite, Foot(at, def.Size))));
-            }
             foreach (var q in st.queue)
-            {
-                if (!q.isBuilding || q.tileX < 0) continue;
-                var def = GameConfig.Buildings[q.building];
-                var at = new Vector2Int(q.tileX, q.tileY);
-                var item = q;
-                items.Add((SortKey(at, def.Size), () =>
-                {
-                    Sprite(objectsLayer, "bat_construction" + def.Size, Foot(at, def.Size));
-                    SiteBar(item, FootprintCenter(at, def.Size) + new Vector2(0, 70f * def.Size));
-                }));
-            }
-            items.Sort((a, b) => a.key.CompareTo(b.key));
-            foreach (var (_, create) in items) create();
+                if (q.isBuilding && q.tileX >= 0) SiteBar(q);
 
             // La sélection disparaît si le bâtiment n'existe plus.
             if (selectedIndex >= st.buildings.Count) selectedIndex = -1;
-            if (selectedSite != null && !st.queue.Contains(selectedSite)) { selectedSite = null; }
+            if (selectedSite != null && !st.queue.Contains(selectedSite)) selectedSite = null;
             RefreshSelection();
         }
 
-        static int SortKey(Vector2Int at, int size) => (at.x + at.y + 2 * (size - 1)) * 1000 + (at.x - at.y + 500);
-
-        Image Sprite(RectTransform layer, string sprite, Vector2 foot)
+        void SiteBar(ProductionItem q)
         {
-            var img = UIKit.NewRect(layer, sprite).gameObject.AddComponent<Image>();
-            img.sprite = UISkin.Sprite(sprite);
-            img.raycastTarget = false;
-            var rt = img.rectTransform;
-            rt.pivot = new Vector2(0.5f, 0f);
-            if (img.sprite != null) rt.sizeDelta = img.sprite.rect.size * 0.5f;
-            rt.anchoredPosition = foot;
-            return img;
-        }
-
-        void SiteBar(ProductionItem q, Vector2 pos)
-        {
-            var bg = UIKit.Panel(overlayLayer, new Color(0, 0, 0, 0.75f), "SiteBar");
+            var bg = UIKit.Panel(barsLayer, new Color(0, 0, 0, 0.75f), "SiteBar");
             bg.raycastTarget = false;
             var rt = bg.rectTransform;
+            rt.anchorMin = rt.anchorMax = Vector2.zero;
             rt.sizeDelta = new Vector2(110, 16);
-            rt.anchoredPosition = pos;
             var fill = UIKit.NewRect(rt, "Fill");
             fill.anchorMin = Vector2.zero;
             fill.anchorMax = new Vector2(q.Ratio, 1);
@@ -244,30 +142,33 @@ namespace GalacticTactics.UI
             var fi = fill.gameObject.AddComponent<Image>();
             fi.color = UIKit.Gold;
             fi.raycastTarget = false;
-            siteBars.Add((q, fill));
+            siteBars.Add((q, rt, fill));
+        }
+
+        void UpdateSiteBars()
+        {
+            foreach (var (q, bar, fill) in siteBars)
+            {
+                fill.anchorMax = new Vector2(q.Ratio, 1);
+                int size = GameConfig.Buildings[q.building].Size;
+                var world = view.FootprintCenter(new Vector2Int(q.tileX, q.tileY), size, 0.55f * size + 0.3f);
+                var sp = view.Cam.WorldToScreenPoint(world);
+                bool visible = sp.z > 0;
+                bar.gameObject.SetActive(visible);
+                if (!visible) continue;
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(barsLayer, sp, null, out var local);
+                bar.anchoredPosition = local + barsLayer.rect.size * 0.5f;
+            }
         }
 
         void RefreshSelection()
         {
             if (selectedIndex >= 0)
-            {
-                var def = GameConfig.Buildings[st.buildings[selectedIndex]];
-                PlaceMark(selectionMark, st.buildingTiles[selectedIndex], def.Size);
-            }
+                view.ShowSelection(st.buildingTiles[selectedIndex], GameConfig.Buildings[st.buildings[selectedIndex]].Size);
             else if (selectedSite != null)
-            {
-                var def = GameConfig.Buildings[selectedSite.building];
-                PlaceMark(selectionMark, new Vector2Int(selectedSite.tileX, selectedSite.tileY), def.Size);
-            }
-            else selectionMark.gameObject.SetActive(false);
+                view.ShowSelection(new Vector2Int(selectedSite.tileX, selectedSite.tileY), GameConfig.Buildings[selectedSite.building].Size);
+            else view.ShowSelection(null, 1);
             RebuildInfo();
-        }
-
-        void PlaceMark(Image mark, Vector2Int at, int size)
-        {
-            mark.gameObject.SetActive(true);
-            mark.rectTransform.sizeDelta = new Vector2(TileW * size, TileH * size);
-            mark.rectTransform.anchoredPosition = FootprintCenter(at, size);
         }
 
         // ---------------- Panneaux ----------------
@@ -350,7 +251,9 @@ namespace GalacticTactics.UI
                 string price = GameConfig.Money(def.Cost);
                 sub.text = can || reason == null
                     ? $"{def.Description}\n<color=#{UIKit.Hex(UIKit.Gold)}>{price}</color>"
-                    : $"{def.Description}\n<color=#{UIKit.Hex(UIKit.Bad)}>{price}  •  {reason}</color>";
+                    : reason.StartsWith("Recherche")
+                        ? $"{def.Description}\n<color=#{UIKit.Hex(UIKit.Bad)}>Recherche requise</color>"
+                        : $"{def.Description}\n<color=#{UIKit.Hex(UIKit.Bad)}>{price}  •  {reason}</color>";
             }
         }
 
@@ -383,7 +286,7 @@ namespace GalacticTactics.UI
                 infoLive.Add(() =>
                 {
                     bool ok = Surface.CanPlace(s, st, placing.Value, ghostAt);
-                    hint.text = ok ? "Touchez la carte pour déplacer, puis validez." : "Emplacement occupé : touchez une zone libre.";
+                    hint.text = ok ? "Touchez la carte pour déplacer, puis validez." : "Impossible ici : il faut un sol libre avec une rue tout autour.";
                     hint.color = ok ? UISkin.TextDim : UIKit.Bad;
                 });
                 var row = InfoButtons();
@@ -403,7 +306,7 @@ namespace GalacticTactics.UI
                 var status = InfoLine("", UIKit.Gold);
                 infoLive.Add(() =>
                 {
-                    float left = (q.total - q.progress) * 100f / Mathf.Max(1, st.fabrication);
+                    float left = GameRules.RealSeconds(st, q.total - q.progress);
                     bool first = st.queue.Count > 0 && st.queue[0] == q;
                     status.text = first ? $"En construction : {q.Ratio * 100:0} %  •  reste {GameConfig.Duration(left)}" : "En attente dans la file de production";
                 });
@@ -470,27 +373,18 @@ namespace GalacticTactics.UI
             placing = type;
             selectedIndex = -1;
             selectedSite = null;
-            selectionMark.gameObject.SetActive(false);
+            view.ShowSelection(null, 1);
             var def = GameConfig.Buildings[type];
             ghostAt = Surface.FindSpot(s, st, type) ?? map.Center;
-            ghostImage.sprite = UISkin.Sprite("bat_" + def.Sprite);
-            if (ghostImage.sprite != null) ghostImage.rectTransform.sizeDelta = ghostImage.sprite.rect.size * 0.5f;
-            ghostImage.gameObject.SetActive(true);
-            ghostMark.gameObject.SetActive(true);
             UpdateGhost();
-            FocusOn(FootprintCenter(ghostAt, def.Size));
+            view.Focus(view.FootprintCenter(ghostAt, def.Size));
             RebuildInfo();
         }
 
         void UpdateGhost()
         {
-            if (placing == null) return;
-            var def = GameConfig.Buildings[placing.Value];
-            bool ok = Surface.CanPlace(s, st, placing.Value, ghostAt);
-            PlaceMark(ghostMark, ghostAt, def.Size);
-            ghostMark.color = ok ? new Color(0.4f, 1f, 0.5f, 0.95f) : new Color(1f, 0.35f, 0.3f, 0.95f);
-            ghostImage.rectTransform.anchoredPosition = Foot(ghostAt, def.Size);
-            ghostImage.color = ok ? new Color(1f, 1f, 1f, 0.78f) : new Color(1f, 0.55f, 0.5f, 0.6f);
+            if (placing == null) { view.ShowGhost(null, default, false); return; }
+            view.ShowGhost(placing, ghostAt, Surface.CanPlace(s, st, placing.Value, ghostAt));
         }
 
         void ConfirmPlacement()
@@ -505,8 +399,7 @@ namespace GalacticTactics.UI
         void CancelPlacement()
         {
             placing = null;
-            ghostImage.gameObject.SetActive(false);
-            ghostMark.gameObject.SetActive(false);
+            UpdateGhost();
             RebuildInfo();
         }
 
@@ -523,92 +416,37 @@ namespace GalacticTactics.UI
 
         public void OnDrag(PointerEventData e)
         {
-            if (Input.touchCount >= 2) return; // pincement géré dans Update
-            world.anchoredPosition += e.delta / canvas.scaleFactor;
-            ClampPan();
+            if (Input.touchCount >= 2) return; // pincement et rotation gérés dans Update
+            if (e.button == PointerEventData.InputButton.Right) view.Rotate(e.delta.x * 0.25f);
+            else view.Pan(e.delta);
         }
 
         public void OnEndDrag(PointerEventData e) => dragging = false;
 
-        public void OnScroll(PointerEventData e) => ZoomAt(e.position, Mathf.Pow(1.15f, e.scrollDelta.y));
+        public void OnScroll(PointerEventData e) => view.Zoom(Mathf.Pow(1.15f, e.scrollDelta.y));
 
         public void OnPointerClick(PointerEventData e)
         {
-            if (e.dragging || dragging) return;
+            if (e.dragging || dragging || e.button != PointerEventData.InputButton.Left) return;
             Tap(e.position);
         }
 
         void Tap(Vector2 screenPos)
         {
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(world, screenPos, null, out var local)) return;
-            var (fi, fj) = ToTile(local);
+            if (!view.ScreenToCell(screenPos, out var cell)) return;
 
             if (placing != null)
             {
                 int size = GameConfig.Buildings[placing.Value].Size;
-                ghostAt = new Vector2Int(Mathf.RoundToInt(fi - (size - 1) * 0.5f), Mathf.RoundToInt(fj - (size - 1) * 0.5f));
+                ghostAt = new Vector2Int(Mathf.FloorToInt(cell.x - (size - 1) * 0.5f), Mathf.FloorToInt(cell.y - (size - 1) * 0.5f));
                 UpdateGhost();
                 return;
             }
 
-            var tile = new Vector2Int(Mathf.RoundToInt(fi), Mathf.RoundToInt(fj));
+            var tile = new Vector2Int(Mathf.FloorToInt(cell.x), Mathf.FloorToInt(cell.y));
             selectedIndex = Surface.BuildingAt(st, tile);
             selectedSite = selectedIndex < 0 ? Surface.SiteAt(st, tile) : null;
-            if (selectedIndex < 0 && selectedSite == null) selectedIndex = PickTallBuilding(local);
             RefreshSelection();
-        }
-
-        (float i, float j) ToTile(Vector2 local)
-        {
-            float c = (map.Size - 1) * 0.5f;
-            float a = local.x / (TileW * 0.5f);         // i - j
-            float b = -local.y / (TileH * 0.5f) + 2 * c; // i + j
-            return ((a + b) * 0.5f, (b - a) * 0.5f);
-        }
-
-        /// <summary>Toucher le haut d'un grand bâtiment (au-dessus de son emprise) le sélectionne aussi.</summary>
-        int PickTallBuilding(Vector2 local)
-        {
-            int best = -1, bestKey = int.MinValue;
-            for (int i = 0; i < st.buildings.Count && i < st.buildingTiles.Count; i++)
-            {
-                var def = GameConfig.Buildings[st.buildings[i]];
-                var sprite = UISkin.Sprite("bat_" + def.Sprite);
-                if (sprite == null) continue;
-                var foot = Foot(st.buildingTiles[i], def.Size);
-                var size = sprite.rect.size * 0.5f;
-                float halfW = TileW * 0.5f * def.Size * 0.75f;
-                if (local.x < foot.x - halfW || local.x > foot.x + halfW || local.y < foot.y || local.y > foot.y + size.y) continue;
-                int key = SortKey(st.buildingTiles[i], def.Size);
-                if (key > bestKey) { bestKey = key; best = i; }
-            }
-            return best;
-        }
-
-        void ZoomAt(Vector2 screenPos, float factor)
-        {
-            float newZoom = Mathf.Clamp(zoom * factor, MinZoom, MaxZoom);
-            if (Mathf.Approximately(newZoom, zoom)) return;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(world, screenPos, null, out var p);
-            world.anchoredPosition += p * (zoom - newZoom);
-            zoom = newZoom;
-            ApplyZoom();
-            ClampPan();
-        }
-
-        void ApplyZoom() => world.localScale = new Vector3(zoom, zoom, 1);
-
-        void ClampPan()
-        {
-            float hw = map.Size * TileW * 0.5f * zoom, hh = map.Size * TileH * 0.5f * zoom;
-            var p = world.anchoredPosition;
-            world.anchoredPosition = new Vector2(Mathf.Clamp(p.x, -hw, hw), Mathf.Clamp(p.y, -hh, hh));
-        }
-
-        void FocusOn(Vector2 mapPoint)
-        {
-            world.anchoredPosition = new Vector2(-mapPoint.x * zoom - 150f, -mapPoint.y * zoom);
-            ClampPan();
         }
 
         public void Close() => onClose?.Invoke();
@@ -619,29 +457,56 @@ namespace GalacticTactics.UI
         {
             if (st.ownerId != s.playerEmpireId) { Close(); return; }
 
-            // Pincer pour zoomer.
+            // Deux doigts : pincer pour zoomer, tourner pour pivoter la vue.
             if (Input.touchCount == 2)
             {
                 var t0 = Input.GetTouch(0);
                 var t1 = Input.GetTouch(1);
-                float d = Vector2.Distance(t0.position, t1.position);
-                if (t0.phase == TouchPhase.Began || t1.phase == TouchPhase.Began || pinchDistance <= 0) pinchDistance = d;
-                else if (d > 1f)
+                var d = t1.position - t0.position;
+                float dist = d.magnitude;
+                float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+                if (t0.phase == TouchPhase.Began || t1.phase == TouchPhase.Began || pinchDistance <= 0) { pinchDistance = dist; pinchAngle = ang; }
+                else if (dist > 1f)
                 {
-                    ZoomAt((t0.position + t1.position) * 0.5f, d / pinchDistance);
-                    pinchDistance = d;
+                    view.Zoom(dist / pinchDistance);
+                    view.Rotate(Mathf.DeltaAngle(pinchAngle, ang));
+                    pinchDistance = dist;
+                    pinchAngle = ang;
                 }
             }
             else pinchDistance = 0;
 
+            phase = (phase + Time.unscaledDeltaTime) % Cycle;
+            Night = NightAt(phase);
+            if (Mathf.Abs(view.Night - Night) > 0.005f) view.Night = Night;
+            if (nightLabel != null) nightLabel.text = Night > 0.5f ? "JOUR" : "NUIT";
+
             if (ObjectsSignature() != objectsSignature) RebuildObjects();
             if (InfoSignature() != infoSignature) RebuildInfo();
-            foreach (var (q, fill) in siteBars) fill.anchorMax = new Vector2(q.Ratio, 1);
+            UpdateSiteBars();
             foreach (var u in liveUpdates) u();
             foreach (var u in infoLive) u();
         }
 
+        // ---------------- Jour et nuit ----------------
+
+        static float NightAt(float t) =>
+            t < DayEnd ? 0f :
+            t < DuskEnd ? Mathf.SmoothStep(0, 1, (t - DayEnd) / (DuskEnd - DayEnd)) :
+            t < NightEnd ? 1f :
+            Mathf.SmoothStep(1, 0, (t - NightEnd) / (Cycle - NightEnd));
+
+        /// <summary>Bouton jour / nuit : avance le cycle juste avant la nuit (ou le jour).</summary>
+        void ToggleNight() => phase = Night > 0.5f ? Cycle - 3f : DuskEnd - 3f;
+
         // ---------------- Captures automatiques ----------------
+
+        public void DebugNight(bool on)
+        {
+            phase = on ? (DuskEnd + NightEnd) * 0.5f : 1f;
+            Night = NightAt(phase);
+            view.Night = Night;
+        }
 
         public void DebugSelectBuilding(BuildingType type)
         {
@@ -649,16 +514,18 @@ namespace GalacticTactics.UI
             selectedIndex = st.buildings.IndexOf(type);
             selectedSite = null;
             RefreshSelection();
+            if (selectedIndex >= 0) view.Focus(view.FootprintCenter(st.buildingTiles[selectedIndex], GameConfig.Buildings[type].Size));
         }
 
         public void DebugConfirm() => ConfirmPlacement();
 
+        /// <summary>Zoom des captures : 1 = vue normale, plus petit = plus loin.</summary>
         public void DebugZoom(float z)
         {
-            zoom = Mathf.Clamp(z, MinZoom, MaxZoom);
-            ApplyZoom();
-            var c = Center(map.Center.x + 0.5f, map.Center.y + 0.5f);
-            FocusOn(c);
+            view.Distance = 13f / Mathf.Max(0.1f, z);
+            view.Focus(view.FootprintCenter(map.Center, 2));
         }
+
+        public void DebugRotate(float degrees) => view.Rotate(degrees);
     }
 }

@@ -103,7 +103,7 @@ namespace GalacticTactics.Core
             p.EnergyRatio = p.EnergyNeeded <= 0 ? 1f : Mathf.Min(1f, produced / p.EnergyNeeded);
             p.Efficiency = p.WorkerRatio * p.EnergyRatio;
 
-            p.Security = st.armored * ArmoredSecurity;
+            p.Security = st.armored * ArmoredSecurity * Research.ArmorMultiplier(st.ownerId);
             foreach (var b in st.buildings)
             {
                 var d = GameConfig.Buildings[b];
@@ -190,7 +190,8 @@ namespace GalacticTactics.Core
             double cap = Capacity(st);
             double moraleFactor = Mathf.Clamp((st.morale - GrowthMorale) / (100f - GrowthMorale), -0.5f, 1f);
             double room = moraleFactor >= 0 ? 1 - st.population / cap : 1;
-            return st.population * GrowthPerMin * st.demography / 100.0 * moraleFactor * room;
+            double bonus = moraleFactor > 0 ? Research.GrowthMultiplier(st.ownerId) : 1.0;
+            return st.population * GrowthPerMin * st.demography / 100.0 * moraleFactor * room * bonus;
         }
 
         public static void Tick(GameState s, float dt, List<string> events)

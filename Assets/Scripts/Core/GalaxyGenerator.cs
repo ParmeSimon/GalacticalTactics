@@ -138,6 +138,7 @@ namespace GalacticTactics.Core
                     isPlayer = i == 0,
                     capitalStarId = capital.id,
                 };
+                empire.techs.AddRange(Research.StartingTechs);
                 s.empires.Add(empire);
 
                 capital.ownerId = i;
@@ -153,6 +154,7 @@ namespace GalacticTactics.Core
                     BuildingType.Restaurant, BuildingType.Restaurant, BuildingType.Hopital,
                     BuildingType.PostePolice, BuildingType.CasernePompiers, BuildingType.Parc,
                     BuildingType.CentraleNucleaire, BuildingType.CentreAffaires, BuildingType.ChantierSpatial,
+                    BuildingType.RechercheBatiments, BuildingType.RechercheVaisseaux,
                 })
                     Surface.AddBuilding(s, capital, b);
                 capital.armored = GameConfig.StartingArmored;

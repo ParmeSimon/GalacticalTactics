@@ -40,14 +40,15 @@ namespace GalacticTactics.Core
                 u += st.armored * GameConfig.Units[UnitType.Blinde].UpkeepPerMin;
             }
             foreach (var f in s.fleets)
-                if (f.ownerId == e.id) u += GameConfig.Units[f.type].UpkeepPerMin;
+                if (f.ownerId == e.id)
+                    foreach (var t in f.Ships) u += GameConfig.Units[t].UpkeepPerMin;
             return u;
         }
 
         public static double NetPerMin(GameState s, EmpireData e) => GrossPerMin(s, e) - UpkeepPerMin(s, e);
 
         /// <summary>Durée réelle (secondes de jeu) d'une production sur cette planète, selon sa fabrication.</summary>
-        public static float RealSeconds(StarData st, float baseSeconds) => baseSeconds * 100f / Mathf.Max(1, st.fabrication);
+        public static float RealSeconds(StarData st, float baseSeconds) => baseSeconds * 100f / (Mathf.Max(1, st.fabrication) * Research.ProductionMultiplier(st.ownerId));
 
         // ---------------- Production ----------------
 
@@ -57,6 +58,7 @@ namespace GalacticTactics.Core
             if (e == null) { reason = "Planète non colonisée"; return false; }
             var def = GameConfig.Buildings[b];
             if (!def.Buildable) { reason = "Ne se construit pas"; return false; }
+            if (!Research.IsUnlocked(e, b)) { reason = "Recherche : " + Research.TechFor(b).Name; return false; }
             if (def.Unique && star.Has(b)) { reason = "Déjà construit"; return false; }
             if (def.Unique && star.IsQueued(b)) { reason = "En construction"; return false; }
             if (e.money < GameConfig.Buildings[b].Cost) { reason = "Fonds insuffisants"; return false; }
@@ -77,7 +79,7 @@ namespace GalacticTactics.Core
             return true;
         }
 
-        public const float DemolishRefund = 0.25f;
+        public const float DemolishRefund = 0.5f;
 
         public static bool CanDemolish(StarData star, int index) =>
             index >= 0 && index < star.buildings.Count && GameConfig.Buildings[star.buildings[index]].Buildable;
@@ -108,6 +110,7 @@ namespace GalacticTactics.Core
             var e = s.Empire(star.ownerId);
             var def = GameConfig.Units[u];
             if (e == null) { reason = "Planète non colonisée"; return false; }
+            if (!Research.IsUnlocked(e, u)) { reason = "Recherche : " + Research.TechFor(u).Name; return false; }
             if (!star.Has(def.RequiredBuilding))
             {
                 reason = "Nécessite : " + GameConfig.Buildings[def.RequiredBuilding].Name;
@@ -182,7 +185,48 @@ namespace GalacticTactics.Core
         public static float TravelSeconds(FleetData f, StarData target) => TravelSeconds(f, target.Position);
 
         public static float TravelSeconds(FleetData f, Vector2 point) =>
-            Vector2.Distance(f.Position, point) / GameConfig.Units[f.type].Speed;
+            Vector2.Distance(f.Position, point) / FleetSpeed(f);
+
+        /// <summary>
+        /// Classe de vitesse d'une flotte (6, 8, 10 ou 12) : celle du plus lent de ses navires principaux.
+        /// Les petits vaisseaux (chasseurs…) suivent ; seuls, ils vont à leur propre vitesse (6).
+        /// </summary>
+        public static int SpeedClass(FleetData f)
+        {
+            int main = int.MaxValue, small = int.MaxValue;
+            foreach (var t in f.Ships)
+            {
+                var d = GameConfig.Units[t];
+                if (d.IsFighter) small = Mathf.Min(small, d.SpeedClass);
+                else main = Mathf.Min(main, d.SpeedClass);
+            }
+            return main != int.MaxValue ? main : small != int.MaxValue ? small : 6;
+        }
+
+        /// <summary>Unités de carte par seconde, recherches comprises.</summary>
+        public static float FleetSpeed(FleetData f) => SpeedClass(f) * 0.1f * Research.SpeedMultiplier(f.ownerId);
+
+        /// <summary>Vaisseau le plus important de la flotte (le plus solide).</summary>
+        public static UnitType Lead(FleetData f)
+        {
+            UnitType best = f.type;
+            int hull = -1;
+            foreach (var t in f.Ships)
+                if (GameConfig.Units[t].Hull > hull) { hull = GameConfig.Units[t].Hull; best = t; }
+            return best;
+        }
+
+        public static string FleetName(FleetData f) =>
+            f.Count == 1 ? GameConfig.Units[f.type].Name : $"Flotte ({GameConfig.Units[Lead(f)].Name.ToLowerInvariant()} + {f.Count - 1})";
+
+        /// <summary>Composition lisible : « 1 destroyer, 3 chasseurs ».</summary>
+        public static string Composition(FleetData f)
+        {
+            var parts = new List<string>();
+            foreach (var g in f.Ships.GroupBy(t => t).OrderByDescending(g => GameConfig.Units[g.Key].Hull))
+                parts.Add($"{g.Count()} {GameConfig.Units[g.Key].Name.ToLowerInvariant()}{(g.Count() > 1 ? "s" : "")}");
+            return string.Join(", ", parts);
+        }
 
         // ---------------- Simulation ----------------
 
@@ -203,6 +247,8 @@ namespace GalacticTactics.Core
                 AiController.Play(s, e);
             }
 
+            Research.Tick(s, dt, events);
+
             // Amélioration des radars.
             foreach (var e in s.empires)
             {
@@ -221,7 +267,7 @@ namespace GalacticTactics.Core
             {
                 if (!st.IsOwned || st.queue.Count == 0) continue;
                 var item = st.queue[0];
-                item.progress += dt * st.fabrication / 100f;
+                item.progress += dt * st.fabrication / 100f * Research.ProductionMultiplier(st.ownerId);
                 if (item.progress < item.total) continue;
                 st.queue.RemoveAt(0);
                 Complete(s, st, item, events, st.ownerId == player.id);
@@ -236,7 +282,7 @@ namespace GalacticTactics.Core
                 if (!f.IsMoving) continue;
                 var target = s.Star(f.targetStarId);
                 var dest = f.moveToPoint ? new Vector2(f.tx, f.ty) : target != null ? target.Position : f.Position;
-                float step = GameConfig.Units[f.type].Speed * dt;
+                float step = FleetSpeed(f) * dt;
                 var toTarget = dest - f.Position;
                 f.starId = -1;
                 if (toTarget.magnitude > step)
@@ -275,11 +321,24 @@ namespace GalacticTactics.Core
             }
             else
             {
-                s.fleets.Add(new FleetData
+                // Un vaisseau de guerre rejoint la flotte qui stationne déjà au chantier ; le vaisseau colon reste seul.
+                var fleet = item.unit == UnitType.VaisseauColon ? null : s.fleets.FirstOrDefault(f =>
+                    f.ownerId == st.ownerId && f.starId == st.id && !f.IsMoving && f.type != UnitType.VaisseauColon);
+                if (fleet != null)
                 {
-                    id = s.nextFleetId++, ownerId = st.ownerId, type = item.unit,
-                    Position = st.Position, starId = st.id,
-                });
+                    fleet.ships ??= new List<UnitType>();
+                    if (fleet.ships.Count == 0) fleet.ships.Add(fleet.type);
+                    fleet.ships.Add(item.unit);
+                    fleet.type = Lead(fleet);
+                }
+                else
+                {
+                    s.fleets.Add(new FleetData
+                    {
+                        id = s.nextFleetId++, ownerId = st.ownerId, type = item.unit, ships = new List<UnitType> { item.unit },
+                        Position = st.Position, starId = st.id,
+                    });
+                }
             }
             if (mine) events.Add($"{st.name} : {item.Name} terminé.");
         }

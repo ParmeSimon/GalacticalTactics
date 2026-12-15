@@ -144,8 +144,12 @@ namespace GalacticTactics.UI
                 "En bas à droite : PAUSE, x1, x2 et x4 règlent la vitesse du jeu."),
             ("Le radar",
                 "Le cercle autour de chacune de vos planètes est son radar. Il détecte les planètes proches et les vaisseaux qui y entrent.\n\n" +
-                "Radar, Super radar, Hyper radar, Radar quantique : chaque amélioration (bouton RADAR) agrandit la portée de toutes vos planètes.\n\n" +
+                "Radar, Super radar, Hyper radar, Radar quantique : chaque amélioration se recherche (domaine vaisseaux) et agrandit la portée de toutes vos planètes.\n\n" +
                 "Au-delà, c'est l'inconnu : vos vaisseaux ont un petit radar pour explorer."),
+            ("La recherche",
+                "Trois domaines : bâtiments, vaisseaux et blindés. Chaque centre de recherche construit sur vos planètes augmente de 1 le niveau technique de son domaine.\n\n" +
+                "Une technologie de niveau 3 demande 3 centres du domaine ; en avoir plus la rend plus rapide. Son prix est prélevé petit à petit, et une recherche arrêtée garde son avancement.\n\n" +
+                "Bouton RECHERCHE en bas à droite."),
             ("Les planètes",
                 "Chaque planète a deux statistiques, de 50 % à 210 % :\n\n" +
                 "• Fabrication : vitesse de construction des bâtiments et des unités.\n" +

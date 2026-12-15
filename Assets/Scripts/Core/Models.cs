@@ -75,6 +75,15 @@ namespace GalacticTactics.Core
         public int radarLevel;
         public bool radarUpgrading;
         public float radarProgress; // secondes accumulées vers le niveau suivant
+
+        /// <summary>Technologies connues (identifiants de Research.Techs).</summary>
+        public List<string> techs = new();
+        /// <summary>Technologie en cours de recherche (null ou vide si aucune).</summary>
+        public string researching;
+        public float researchProgress; // secondes de recherche accumulées (à vitesse x1)
+        /// <summary>Recherches arrêtées et leur avancement (gardé pour plus tard).</summary>
+        public List<string> pausedTechs = new();
+        public List<float> pausedProgress = new();
     }
 
     [Serializable]
@@ -82,7 +91,8 @@ namespace GalacticTactics.Core
     {
         public int id;
         public int ownerId;
-        public UnitType type;
+        public UnitType type;              // vaisseau principal (affichage)
+        public List<UnitType> ships = new(); // composition de la flotte (vide dans les anciennes sauvegardes : un seul vaisseau, type)
         public float x, y;
         public int starId = -1;       // planète où le vaisseau stationne (-1 en vol)
         public int targetStarId = -1; // destination (-1 si aucun ordre)
@@ -96,12 +106,15 @@ namespace GalacticTactics.Core
         }
 
         public bool IsMoving => targetStarId >= 0 || moveToPoint;
+
+        public IEnumerable<UnitType> Ships => ships != null && ships.Count > 0 ? ships : new[] { type };
+        public int Count => ships != null && ships.Count > 0 ? ships.Count : 1;
     }
 
     [Serializable]
     public class GameState
     {
-        public const int CurrentVersion = 5; // 2 : temps réel ; 3 : habitants, moral, impôts ; 4 : besoins ; 5 : carte des planètes
+        public const int CurrentVersion = 6; // 2 : temps réel ; 3 : habitants, moral, impôts ; 4 : besoins ; 5 : carte des planètes ; 6 : recherche
 
         public int version = CurrentVersion;
         public string gameId;
