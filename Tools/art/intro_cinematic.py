@@ -29,10 +29,11 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector, noise as mnoise
 
-ROOT = "C:/Developement/projects/galactical tactics"
+# Chemins relatifs au script : fonctionne quel que soit l'emplacement du projet (autre PC compris).
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")).replace("\\", "/")
 ART = ROOT + "/Tools/art"
 LOGO = ROOT + "/Assets/Resources/UI/title.png"
-DEFAULT_OUT = "C:/Users/parme/AppData/Local/Temp/claude/s/127381544444/scratchpad/intro"
+DEFAULT_OUT = ROOT + "/Build/intro"  # images et .blend de travail (dossier ignoré par git)
 
 FPS = 30
 F_START, F_END = 1, 900
