@@ -316,7 +316,7 @@ class Path:
         v = self.vel(f)
         if v.length < 1e-4:
             v = Vector((0, 1, 0))
-        a = (self.vel(f + 1.0) - self.vel(f - 1.0)) / (2.0 / FPS)
+        a = (self.vel(f + 5.0) - self.vel(f - 5.0)) / (10.0 / FPS)  # fenêtre large : inclinaison sans à-coups aux points de passage
         q = look_quat(v, self.up)
         right = q @ Vector((1, 0, 0))
         roll = math.atan2(a.dot(right), self.g) * self.bank
@@ -705,6 +705,16 @@ def mat_trail(name, color, smoke=False):
 
 # ------------------------------------------------------------------ scène, rendu, compositing
 
+def soft_shadow(ld):
+    """Ombres stables d'une image à l'autre : filtrage + jitter sur les échantillons TAA (évite le grésillement des coques)."""
+    for attr, val in (("shadow_filter_radius", 2.0), ("use_shadow_jitter", True), ("shadow_jitter_overblur", 10.0),
+                      ("shadow_maximum_resolution", 0.004)):
+        try:
+            setattr(ld, attr, val)
+        except Exception as ex:
+            print("light", attr, ex)
+
+
 def setup_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -724,7 +734,7 @@ def setup_scene():
     ee = sc.eevee
     ee.taa_render_samples = OPT_SAMPLES
     for attr, val in (("use_raytracing", True), ("ray_tracing_method", "SCREEN"), ("use_shadows", True),
-                      ("shadow_pool_size", "1024"), ("shadow_ray_count", 2), ("shadow_step_count", 10), ("shadow_resolution_scale", 1.0),
+                      ("shadow_pool_size", "2048"), ("shadow_ray_count", 3), ("shadow_step_count", 12), ("shadow_resolution_scale", 1.0),
                       ("motion_blur_steps", 1), ("use_overscan", True), ("overscan_size", 0.05),
                       ("clamp_surface_indirect", 10.0), ("use_fast_gi", True), ("light_threshold", 0.001),
                       ("volumetric_tile_size", "8"), ("volumetric_samples", 64)):
@@ -913,6 +923,7 @@ def build_world(sc):
     sd_.energy = 5.5
     sd_.color = (1.0, 0.93, 0.84)
     sd_.angle = math.radians(0.6)
+    soft_shadow(sd_)
     sun = link(bpy.data.objects.new("Soleil", sd_))
     sun.rotation_euler = (-SUN_DIR).to_track_quat("-Z", "Y").to_euler()
     pl = bpy.data.lights.new("Planetshine", "SUN")
@@ -925,6 +936,7 @@ def build_world(sc):
     key.energy = 1.6
     key.color = (0.75, 0.85, 1.0)
     key.angle = math.radians(2.0)
+    soft_shadow(key)
     ko = link(bpy.data.objects.new("Cle_flotte", key))
     ko.rotation_euler = (-Vector((-0.45, -0.8, 0.4)).normalized()).to_track_quat("-Z", "Y").to_euler()
     neb_l = bpy.data.lights.new("Nebshine", "SUN")
@@ -1173,6 +1185,11 @@ class Ship:
         self.name, self.kind, self.faction, self.mover = name, kind, faction, mover
         _t = time.time()
         self.root = get_ship(kind, faction, name)
+        # Une copie rapide (ob.copy()) partage l'action du modèle déjà animé : on la retire pour que
+        # chaque vaisseau ait sa propre trajectoire (sinon tous les chasseurs d'un même type suivent le dernier animé).
+        for ob in [self.root] + descendants(self.root):
+            if ob.animation_data and ob.animation_data.action is not None:
+                ob.animation_data.action = None
         print("[intro] vaisseau %s (%s) construit en %.1f s" % (name, kind, time.time() - _t), flush=True)
         bpy.context.view_layer.update()
         self.L = float(self.root.get("longueur", LENGTHS[kind]))
@@ -1744,6 +1761,136 @@ def break_apart(ship, fb, cut_frac, rng, pitch=0.25, roll=0.12, sep=10.0):
 
 # ------------------------------------------------------------------ logo
 
+def _pilot_mat(name, color, rough, metal=0.0, emit=None, strength=0.0):
+    m, nb, out = new_mat(name)
+    p = nb.n("ShaderNodeBsdfPrincipled")
+    nb.put(p.inputs["Base Color"], color)
+    p.inputs["Roughness"].default_value = rough
+    p.inputs["Metallic"].default_value = metal
+    if emit is not None:
+        nb.put(p.inputs["Emission Color"], emit)
+        p.inputs["Emission Strength"].default_value = strength
+    nb.nt.links.new(p.outputs[0], out.inputs["Surface"])
+    return m
+
+
+def build_pilot(parent, c, r, f_on=598, f_off=811, f_alarm=None):
+    """Pilote solarien (casque à visière dorée, masque à oxygène, tuyau annelé, harnais, bras sur les commandes).
+    c = centre du casque dans le repère du vaisseau (le pilote regarde +Y, +X à sa droite) ; r = rayon du casque.
+    f_alarm : à partir de cette image, alarme rouge qui clignote dans le cockpit."""
+    mats = {
+        "casque": _pilot_mat("M_sol_casque", (0.16, 0.17, 0.16), 0.45, 0.35),
+        "or": _pilot_mat("M_sol_or", (1.0, 0.72, 0.28), 0.28, 1.0, (1.0, 0.7, 0.25), 0.4),
+        "visiere": _pilot_mat("M_sol_visiere", (0.55, 0.38, 0.1), 0.04, 1.0),
+        "caoutchouc": _pilot_mat("M_sol_caoutchouc", (0.025, 0.025, 0.028), 0.55, 0.0),
+        "metal": _pilot_mat("M_sol_metal", (0.5, 0.5, 0.52), 0.3, 1.0),
+        "combi": _pilot_mat("M_sol_combi", (0.13, 0.12, 0.085), 0.8, 0.0),
+        "gilet": _pilot_mat("M_sol_gilet", (0.07, 0.075, 0.06), 0.7, 0.0),
+        "sangle": _pilot_mat("M_sol_sangle", (0.03, 0.03, 0.03), 0.6, 0.0),
+        "gant": _pilot_mat("M_sol_gant", (0.05, 0.045, 0.04), 0.6, 0.0),
+    }
+    bms = {k: bmesh.new() for k in mats}
+    c = Vector(c)
+
+    def P(x, y, z):
+        return c + Vector((x * r, y * r, z * r))
+
+    def S(*v):
+        return Matrix.Diagonal(Vector(v)).to_4x4()
+
+    def sphere(key, loc, scale, seg=24, keep=None):
+        bm = bms[key]
+        before = set(bm.verts)
+        bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=max(8, seg * 2 // 3), radius=1.0)
+        new = [v for v in bm.verts if v not in before]
+        if keep is not None:
+            bmesh.ops.delete(bm, geom=[v for v in new if not keep(v.co)], context="VERTS")
+            new = [v for v in bm.verts if v not in before]
+        bmesh.ops.transform(bm, matrix=Matrix.Translation(loc) @ S(*scale), verts=new)
+
+    def box(key, loc, size, bevel=0.25):
+        bm = bms[key]
+        res = bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation(loc) @ S(*size))
+        if bevel:
+            edges = list({e for v in res["verts"] for e in v.link_edges})
+            bmesh.ops.bevel(bm, geom=edges, offset=min(size) * bevel, segments=2, affect="EDGES")
+
+    def tube(key, p0, p1, rad, rad1=None, seg=14, caps=True):
+        d = p1 - p0
+        q = Vector((0, 0, 1)).rotation_difference(d.normalized())
+        M = Matrix.Translation((p0 + p1) / 2) @ q.to_matrix().to_4x4()
+        bmesh.ops.create_cone(bms[key], cap_ends=caps, segments=seg, radius1=rad, radius2=rad if rad1 is None else rad1,
+                              depth=d.length, matrix=M)
+
+    def hose(key, a, b, cc, rad, n=22):
+        pts = [a * (1 - t) ** 2 + b * 2 * t * (1 - t) + cc * t * t for t in (i / n for i in range(n + 1))]
+        for i in range(n):
+            tube(key, pts[i], pts[i + 1], rad * (1.18 if i % 2 else 0.92), seg=10)
+
+    # --- casque
+    sphere("casque", P(0, 0, 0), (r, 1.08 * r, 1.02 * r), seg=40)
+    sphere("or", P(0, -0.04, 0.02), (0.17 * r, 1.1 * r, 1.05 * r), seg=40, keep=lambda co: co.z > 0.15)       # bande dorée
+    sphere("casque", P(0, 0.02, 0.02), (1.08 * r, 1.12 * r, 1.08 * r), seg=40,
+           keep=lambda co: co.y > 0.05 and 0.5 < co.z < 0.72)                                                 # visière relevée (boîtier)
+    sphere("visiere", P(0, 0.02, 0.0), (1.06 * r, 1.12 * r, 1.05 * r), seg=40,
+           keep=lambda co: co.y > 0.22 and -0.12 < co.z < 0.56)                                               # visière miroir dorée
+    for sx in (-1, 1):
+        tube("casque", P(sx * 0.86, -0.06, -0.18), P(sx * 1.1, -0.06, -0.18), 0.4 * r, seg=24)                # écouteurs
+        tube("or", P(sx * 1.1, -0.06, -0.18), P(sx * 1.13, -0.06, -0.18), 0.24 * r, seg=24)                  # emblème
+    # --- masque à oxygène, sangles et tuyau annelé
+    sphere("caoutchouc", P(0, 0.84, -0.5), (0.44 * r, 0.42 * r, 0.42 * r), seg=24)
+    tube("metal", P(0, 1.12, -0.6), P(0, 1.3, -0.68), 0.13 * r, seg=16)
+    for sx in (-1, 1):
+        tube("sangle", P(sx * 0.36, 0.78, -0.38), P(sx * 0.92, 0.05, -0.14), 0.045 * r, seg=8)
+    hose("caoutchouc", P(0, 1.28, -0.78), P(0.12, 1.35, -1.75), P(0.62, 0.78, -2.45), 0.09 * r)
+    tube("metal", P(0.62, 0.74, -2.4), P(0.62, 0.62, -2.55), 0.14 * r, seg=12)
+    # --- cou, combinaison, gilet, harnais
+    tube("combi", P(0, -0.1, -0.75), P(0, -0.16, -1.35), 0.42 * r, seg=18)
+    box("combi", P(0, -0.25, -2.25), (2.5 * r, 1.3 * r, 1.9 * r), bevel=0.3)
+    for sx in (-1, 1):
+        box("gilet", P(sx * 0.62, 0.42, -2.05), (0.95 * r, 0.3 * r, 1.05 * r), bevel=0.3)
+        box("gilet", P(sx * 0.62, 0.5, -1.82), (0.7 * r, 0.12 * r, 0.32 * r), bevel=0.3)                       # poches
+        box("sangle", P(sx * 0.5, 0.6, -2.05), (0.2 * r, 0.07 * r, 1.6 * r), bevel=0.2)                        # bretelles
+        sphere("combi", P(sx * 1.22, -0.25, -1.55), (0.72 * r, 0.62 * r, 0.42 * r), seg=16)                    # épaules
+        box("sangle", P(sx * 1.05, -0.2, -1.32), (0.5 * r, 0.9 * r, 0.08 * r), bevel=0.2)                      # bretelles sur l'épaule
+    box("sangle", P(0, 0.6, -2.95), (2.3 * r, 0.08 * r, 0.22 * r), bevel=0.2)                                  # ventrale
+    box("or", P(0, 0.66, -2.35), (0.42 * r, 0.08 * r, 0.42 * r), bevel=0.25)                                   # boucle
+    # --- bras : main droite sur le manche, main gauche sur les gaz
+    for sx, hand in ((1, P(0.6, 1.9, -2.85)), (-1, P(-1.45, 1.55, -2.55))):
+        sh = P(sx * 1.3, -0.1, -1.7)
+        el = P(sx * 1.5, 0.75, -2.75)
+        tube("combi", sh, el, 0.3 * r, 0.26 * r, seg=14)
+        sphere("combi", el, (0.27 * r,) * 3, seg=14)
+        tube("gant", el, hand, 0.25 * r, 0.22 * r, seg=14)
+        sphere("gant", hand, (0.28 * r, 0.3 * r, 0.26 * r), seg=16)
+    tube("metal", P(0.6, 1.9, -3.7), P(0.6, 1.9, -2.95), 0.08 * r, seg=12)                                    # manche
+    box("caoutchouc", P(-1.45, 1.55, -2.85), (0.5 * r, 0.6 * r, 0.25 * r), bevel=0.3)                         # manette des gaz
+
+    obs = []
+    for key, bm in bms.items():
+        if not bm.verts:
+            bm.free()
+            continue
+        ob = mesh_obj("P_hero_pilote_" + key, bm, mats[key], smooth=True)
+        ob.parent = parent
+        ob.matrix_parent_inverse = Matrix.Identity(4)
+        obs.append(ob)
+    # lueur bleutée du tableau de bord sur le visage
+    obs.append(point_light("L_pilote_tableau", (0.4, 0.75, 1.0), [(f_on, r * r * 120), (f_off, r * r * 120)],
+                           radius=r * 0.5, parent=parent, loc=P(0, 3.0, -0.8)))
+    # alarme rouge qui clignote après la perte de l'ailier
+    if f_alarm is not None:
+        pairs = [(f_on, 0.0), (f_alarm, 0.0)]
+        f = f_alarm + 2
+        while f < f_off - 6:
+            pairs += [(f, r * r * 900), (f + 5, r * r * 250)]
+            f += 12
+        pairs.append((f_off, 0.0))
+        obs.append(point_light("L_pilote_alarme", (1.0, 0.1, 0.06), pairs, radius=r * 0.8, parent=parent,
+                               loc=P(0.3, 2.2, 1.2)))
+    return [o for o in obs if o is not None]
+
+
 def build_logo(center, width):
     img = bpy.data.images.load(LOGO, check_existing=True)
     W, H = img.size
@@ -2017,28 +2164,80 @@ def build():
     def eL(f):  # E_dl : repère monde
         return e_dl.matrix(f)
 
+    # Trajectoire du héros : larges courbes régulières (pas de zigzags latéraux), passage le long de E_dl puis le logo.
     hero_keys = [
         (600, Vector((-120, 380, 90))),
-        (631, Vector((-40, 700, 60))),
-        (660, Vector((60, 1010, 32))),
-        (690, Vector((10, 1310, 48))),
-        (718, Vector((130, 1590, 40))),
+        (650, Vector((-70, 905, 74))),
+        (700, Vector((30, 1430, 60))),
         (742, Vector((120 + e_dl.half().x + 28, 1852, 66))),
-        (766, Vector((175, 2110, 85))),
+        (772, Vector((170, 2180, 80))),
         (F_CROSS, LOGO_C + Vector((0, 0, -4))),
         (830, LOGO_C + Vector((5, 330, 45))),
         (860, LOGO_C + Vector((10, 660, 90))),
     ]
     hero = fighter("P_hero", "chasseur", "joueur", hero_keys, f_on=598, f_off=811, bank=0.45)
 
+    # ---------------- patrouille de 3 : deux ailiers en formation, l'ailier gauche est abattu (plan cockpit)
+    F_KILL = 676
+    ZUP = Vector((0, 0, 1))
+
+    def form_frame(f):
+        fwd = hero.mover.vel(f).normalized()
+        right = fwd.cross(ZUP).normalized()
+        return fwd, right, right.cross(fwd)
+
+    def formation(off, f0, f1, seed, step=4):
+        keys = []
+        for f in range(f0, f1 + 1, step):
+            fwd, right, up = form_frame(f)
+            t = f / FPS
+            dx = off[0] + 0.8 * math.sin(t * 1.3 + seed)
+            dz = off[2] + 0.6 * math.sin(t * 1.7 + seed * 2.0)
+            keys.append((f, hero.pos(f) + right * dx + fwd * off[1] + up * dz))
+        return keys
+
+    wing_g = fighter("P_ailier_g", "chasseur", "joueur", formation((-13, -20, 2.0), 590, 880, 1.0), f_on=598, f_off=F_KILL, bank=0.45)
+    wing_d = fighter("P_ailier_d", "chasseur", "joueur", formation((13, -22, 2.5), 590, 880, 2.0), f_on=598, f_off=811, bank=0.45)
+
+    def pursuer_keys():
+        keys = []
+        for f in range(620, 760, 5):
+            fwd, right, up = form_frame(f)
+            peel = max(0.0, f - 684.0)
+            keys.append((f, hero.pos(f) + right * (-24 - peel * 3.0) + fwd * (-150 + peel * 1.5) + up * (9 + peel * 2.5)))
+        return keys
+
+    pursuer = fighter("E_poursuivant", "chasseur", "ennemi", pursuer_keys(), f_on=630, f_off=731, bank=0.8)
+
+    # ---------------- pilote dans le cockpit du héros (vu de face au plan 4a)
+    pilot_c = None
+    pilot_r = 0.1
+    canopy = bpy.data.objects.get("P_hero_cockpit")
+    ck_e = bpy.data.objects.get("P_hero_camera_cockpit")
+    if ck_e is not None and ck_e.name in hero.rest_rel:
+        eye = hero.rest_rel[ck_e.name].translation.copy()
+        wx = 0.4
+        if canopy is not None and canopy.name in hero.rest_rel and len(canopy.data.vertices):
+            rel = hero.rest_rel[canopy.name]
+            wx = max(abs((rel @ v.co).x) for v in canopy.data.vertices)
+        pilot_r = 0.3 * wx
+        pilot_c = eye + Vector((0, -0.35 * pilot_r, -0.15 * pilot_r))
+        print("[intro] pilote : oeil %s, demi-largeur verrière %.3f, rayon casque %.3f" % (tuple(round(x, 3) for x in eye), wx, pilot_r))
+        for ob in build_pilot(hero.root, pilot_c, pilot_r, f_alarm=F_KILL):
+            key_visible(ob, 598, 811)
+    if canopy is not None:
+        # verrière masquée pendant le plan face au pilote (vue de l'intérieur, elle ne donne que du bruit)
+        set_keys(canopy, "hide_render", [F_START - 10, 598, 631, 731, 811], [1.0, 0.0, 1.0, 0.0, 1.0], "CONSTANT")
+
     # ---------------- traînées de moteurs des chasseurs
+    trail_range = {"P_hero": (598, 811), "P_ailier_g": (598, F_KILL), "P_ailier_d": (598, 811), "E_poursuivant": (630, 731)}
     for nm, s in fighters.items():
         col = (0.35, 0.8, 1.0) if s.faction == "joueur" else (1.0, 0.45, 0.15)
         m = mat_trail("M_trail_" + s.faction, col)
         f_on = 1 if nm.startswith("P_f") and nm in ("P_f1", "P_f2", "P_f3") else (220 if nm.startswith("E") else 200)
-        if nm == "P_hero":
-            f_on = 598
-        f_off = 453 if nm == "E_f1" else (811 if nm == "P_hero" else F_END)
+        f_off = 453 if nm == "E_f1" else F_END
+        if nm in trail_range:
+            f_on, f_off = trail_range[nm]
         pts = []
         f = float(f_on)
         while f <= f_off:
@@ -2207,18 +2406,36 @@ def build():
     explosion(e_c1.centre(), 590, e_c1.L * 0.45, cr, parent=e_c1.root, big=True, shake=1.0)
     break_apart(e_c1, 592, 0.55, cr, pitch=0.5, roll=0.4, sep=18.0)
 
-    # ---------------- tirs qui frôlent le chasseur du héros (cockpit)
+    # ---------------- le poursuivant ennemi tire sur la patrouille (vu par-dessus l'épaule du pilote, plan 4a)
     br = random.Random(55)
-    for k in range(12):
-        fh = 705 + k * 7 + br.randint(-2, 2)
-        if fh > 790:
+    for k in range(10):
+        fh = 642 + k * 6 + br.randint(-2, 2)
+        if fh > F_KILL - 12:
             break
+        tgt = wing_g if k % 3 != 2 else hero
+        p0 = pursuer.pos(fh)
+        fa = fh + 6
+        miss = Vector((br.gauss(0, 1), br.gauss(0, 1), br.gauss(0, 1))) * br.uniform(5, 12)
+        d = (tgt.pos(fa) + miss - p0).normalized()
+        bolt(p0, p0 + d * 700, fh, 1400.0, COL_E, 0.35, 12.0)
+        flash(p0, fh, 1.2, (1, 0.9, 0.8), dur=3, light=False)
+    # rafale fatale : les tirs arrivent sur l'ailier gauche à F_KILL
+    for b in range(5):
+        fh = F_KILL - 9 + b * 2
+        p0 = pursuer.pos(fh)
+        hit = wing_g.pos(min(F_KILL, fh + 7))
+        dur = max(2.0, min(F_KILL, fh + 7) - fh)
+        bolt(p0, hit, fh, (hit - p0).length / dur * FPS, COL_E, 0.35, 12.0)
+    hull_hit(wing_g, F_KILL - 4, Vector((0, -wing_g.L * 0.3, 0)), br)
+    explosion(wing_g.pos(F_KILL), F_KILL, wing_g.L * 1.8, br, big=True, debris_n=20, shake=1.0)
+    # quelques tirs qui frôlent le cockpit juste après
+    for k in range(4):
+        fh = F_KILL + 8 + k * 9
         hp = hero.pos(fh)
-        hq = hero.mover.pose(fh)[1]
-        off = hq @ Vector((br.choice((-1, 1)) * br.uniform(9, 26), 0, br.uniform(-10, 14)))
-        d = (hq @ Vector((br.uniform(-0.25, 0.25), -1, br.uniform(-0.15, 0.15)))).normalized()
-        P = hp + off
-        bolt(P - d * 700, P + d * 500, fh - 700 / 1400.0 * FPS, 1400.0, COL_E, 0.7, 26.0)
+        fwd, right, up = form_frame(fh)
+        P = hp + right * (br.choice((-1, 1)) * br.uniform(6, 14)) + up * br.uniform(2, 8)
+        d = fwd
+        bolt(P - d * 600, P + d * 500, fh - 600 / 1400.0 * FPS, 1400.0, COL_E, 0.5, 18.0)
 
     # ---------------- logo : lueur, balayage, flash du passage
     key_prop(logo, "glow", [(700, 1.2), (F_CROSS - 30, 1.4), (F_CROSS, 2.0), (811, 1.15), (900, 1.3)])
@@ -2303,28 +2520,30 @@ def build():
         return p, cam_quat(p, tgt, roll=math.radians(8))
     make_cam("S3e", 551, 630, s3e, lens=20.0, shake=1.0, seed=8)
 
-    # Plan 4a : caméra de poursuite derrière le chasseur héros
-    chase_ob = bpy.data.objects.get("P_hero_camera_poursuite")
-    chase_local = (hero.rest_rel[chase_ob.name].translation if chase_ob is not None and chase_ob.name in hero.rest_rel
-                   else Vector((0, -hero.L * 1.6, hero.L * 0.4)))
+    # Plan 4a : caméra du tableau de bord tournée vers le pilote ; les ailiers volent derrière lui,
+    # le poursuivant tire et l'ailier gauche explose dans la verrière arrière.
+    pc = pilot_c if pilot_c is not None else Vector((0, hero.L * 0.1, hero.L * 0.11))
+    pr = pilot_r
     def s4a(f):
         M = hero.matrix(f)
-        q_l = hero.mover.pose(f - 3)[1]
-        p = M.translation + q_l @ (chase_local * 1.25)
-        tgt = M.translation + (q_l @ Vector((0, hero.L * 1.2, -hero.L * 0.02)))
-        up = (Vector((0, 0, 1)) + (q_l @ Vector((0, 0, 1)))).normalized()
+        p = M @ (pc + Vector((-1.9 * pr, 4.2 * pr, 0.6 * pr)))  # décalée : le pilote passe à gauche de l'image, l'ailier abattu reste visible à droite
+        tgt = M @ (pc + Vector((-2.6 * pr, -10.0 * pr, 1.2 * pr)))  # pilote un peu à gauche : l'explosion de l'ailier se voit à droite
+        up = M.to_quaternion() @ Vector((0, 0, 1))
         return p, cam_quat(p, tgt, up=up)
-    make_cam("S4a", 631, 700, s4a, lens=30.0, shake=0.8, clip=(0.2, 200000.0), seed=9)
+    make_cam("S4a", 631, 730, s4a, lens=16.0, shake=0.45, clip=(0.05, 200000.0), seed=9)
 
-    # Plan 4b : vue cockpit
-    ck = bpy.data.objects.get("P_hero_camera_cockpit")
-    ck_local = (hero.rest_rel[ck.name] if ck is not None and ck.name in hero.rest_rel
-                else Matrix.Translation((0, hero.L * 0.1, hero.L * 0.11)))
+    # Plan 4b : de l'extérieur, la caméra se laisse distancer ; les deux chasseurs filent vers le logo et le traversent
+    dir_logo = LOGO_C - hero.pos(731)
+    dir_logo.z = 0.0
+    dir_logo.normalize()
+    right_logo = dir_logo.cross(ZUP).normalized()
     def s4b(f):
-        M = hero.matrix(f) @ ck_local @ Matrix.Translation((0, 0.2, 0.0)) @ Matrix.Rotation(math.radians(2), 4, "X")
-        q = M.to_quaternion()  # l'empty de la bibliothèque est déjà orienté comme une caméra
-        return M.translation, q
-    make_cam("S4b", 701, 810, s4b, lens=18.0, shake=0.6, clip=(0.05, 200000.0), dof=(300.0, 2.8), seed=10)
+        hf = f if f <= 768 else 768 + 12.0 * (1.0 - math.exp(-(f - 768) / 12.0))  # suit la patrouille puis se laisse distancer
+        p = hero.pos(hf) - dir_logo * 62 - right_logo * 8 + ZUP * 11
+        mid = (hero.pos(f) + wing_d.pos(f)) * 0.5
+        tgt = mid.lerp(LOGO_C, 0.45 * smoothstep(731, 800, f))
+        return p, cam_quat(p, tgt, roll=math.radians(-4))
+    make_cam("S4b", 731, 810, s4b, lens=35.0, shake=0.6, clip=(0.2, 200000.0), seed=10)
 
     # Plan 5 : le logo
     def s5(f):

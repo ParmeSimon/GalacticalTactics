@@ -5,7 +5,8 @@ namespace GalacticTactics.Core
 {
     /// <summary>
     /// Radar et brouillard de guerre du joueur.
-    /// Chaque planète possédée émet un radar (cercle autour d'elle), chaque vaisseau un petit radar.
+    /// Chaque planète possédée émet un radar (cercle autour d'elle), chaque vaisseau un petit radar,
+    /// d'autant plus court qu'il est loin des radars des planètes (GameConfig.ShipRadar).
     /// - Une planète entrée une fois dans le radar devient connue (et le reste).
     /// - Un vaisseau ennemi n'est visible que tant qu'il est dans le radar.
     /// </summary>
@@ -47,7 +48,11 @@ namespace GalacticTactics.Core
                 ownedHash = ownedHash * 31 + st.id;
             }
             foreach (var f in s.fleets)
-                if (f.ownerId == pid) sources.Add((f.Position, GameConfig.RadarShip));
+            {
+                if (f.ownerId != pid) continue;
+                float r = GameConfig.ShipRadar(s, f); // plus court loin de chez soi
+                if (r > 0f) sources.Add((f.Position, r)); // radar éteint : ne voit plus rien, même tout près
+            }
 
             // Planètes
             starsInRadar.Clear();
@@ -76,7 +81,8 @@ namespace GalacticTactics.Core
 
             // Le dessin des radars dépend des planètes possédées (toutes) et connues.
             int ownershipHash = 0;
-            foreach (var st in s.stars) ownershipHash = ownershipHash * 7 + st.ownerId + 2;
+            foreach (var st in s.stars)
+                ownershipHash = ownershipHash * 7 + st.ownerId + 2 + (st.Has(BuildingType.CentreColonie) ? 1000 : 0); // radar allumé à la fin du centre
             foreach (var e in s.empires) ownershipHash = ownershipHash * 5 + e.radarLevel;
             int sig = ownedHash ^ ownershipHash ^ known.Count;
             if (changed || sig != lastSig) { lastSig = sig; Revision++; }

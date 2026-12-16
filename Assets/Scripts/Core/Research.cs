@@ -5,8 +5,8 @@ using UnityEngine;
 
 namespace GalacticTactics.Core
 {
-    /// <summary>Les trois domaines de recherche, chacun avec son type de centre de recherche.</summary>
-    public enum TechCategory { Batiments, Vaisseaux, Blindes }
+    /// <summary>Les trois domaines de recherche, chacun avec son type de centre de recherche (valeurs fixes : sauvegardes).</summary>
+    public enum TechCategory { Urbain = 0, Spatial = 1, Terrestre = 2 }
 
     /// <summary>Une technologie de l'arbre de recherche.</summary>
     public class TechDef
@@ -23,13 +23,14 @@ namespace GalacticTactics.Core
         public string[] Requires = Array.Empty<string>();
         public BuildingType[] Buildings = Array.Empty<BuildingType>();
         public UnitType[] Units = Array.Empty<UnitType>();
+        public string[] Equipment = Array.Empty<string>(); // équipements débloqués (voir Equipment)
         public int RadarLevel = -1; // technologie de radar : niveau atteint (index de GameConfig.Radars)
         public bool StartsKnown => Level == 0;
     }
 
     /// <summary>
     /// Recherche de l'empire, sur le modèle des grands 4X des années 90 :
-    /// trois domaines (bâtiments, vaisseaux, blindés), chacun avec son centre de recherche.
+    /// trois domaines (urbain, spatial, terrestre), chacun avec son centre de recherche.
     /// Le niveau technique d'un domaine est le nombre de ses centres dans tout l'empire ;
     /// une technologie de niveau N demande N centres, et en avoir davantage l'accélère.
     /// Une seule recherche à la fois ; son prix est prélevé petit à petit, et une recherche
@@ -39,89 +40,176 @@ namespace GalacticTactics.Core
     {
         public const float MaxSpeedup = 3f;
 
+        static Research()
+        {
+            // Rythme de la partie (GameConfig) : les valeurs du tableau ci-dessous sont les valeurs de base.
+            foreach (var t in Techs)
+            {
+                t.Cost = (long)(t.Cost * GameConfig.ResearchCostScale);
+                t.Seconds *= GameConfig.ResearchTimeScale;
+            }
+        }
+
         public static readonly TechDef[] Techs =
         {
-            // ================= BÂTIMENTS =================
-            new() { Id = "urbanisme", Name = "Urbanisme", Category = TechCategory.Batiments, Level = 0, Row = 0,
+            // ================= URBAIN : bâtiments, énergie, industrie =================
+            // Habitat
+            new() { Id = "urbanisme", Name = "Urbanisme", Category = TechCategory.Urbain, Level = 0, Row = 0,
                 Description = "Maisons, restaurants, parcs, police et pompiers.",
                 Buildings = new[] { BuildingType.Maisons, BuildingType.Restaurant, BuildingType.Parc, BuildingType.PostePolice, BuildingType.CasernePompiers } },
-            new() { Id = "solaire", Name = "Énergie solaire", Category = TechCategory.Batiments, Level = 0, Row = 1,
-                Description = "Centrale solaire.", Buildings = new[] { BuildingType.CentraleSolaire } },
-            new() { Id = "commerce", Name = "Commerce", Category = TechCategory.Batiments, Level = 0, Row = 2,
-                Description = "Centre d'affaires.", Buildings = new[] { BuildingType.CentreAffaires } },
-            new() { Id = "sciences", Name = "Sciences", Category = TechCategory.Batiments, Level = 0, Row = 3,
-                Description = "Les trois centres de recherche.",
-                Buildings = new[] { BuildingType.RechercheBatiments, BuildingType.RechercheVaisseaux, BuildingType.RechercheBlindes } },
-
-            new() { Id = "medecine", Name = "Médecine moderne", Category = TechCategory.Batiments, Level = 1, Row = 0,
-                Description = "Débloque l'hôpital (santé de 6 M hab.).", Cost = 15000, Seconds = 50,
-                Requires = new[] { "urbanisme" }, Buildings = new[] { BuildingType.Hopital } },
-            new() { Id = "fission", Name = "Fission nucléaire", Category = TechCategory.Batiments, Level = 1, Row = 1,
-                Description = "Débloque la centrale nucléaire (énergie +30).", Cost = 25000, Seconds = 70,
-                Requires = new[] { "solaire" }, Buildings = new[] { BuildingType.CentraleNucleaire } },
-            new() { Id = "hydroponie", Name = "Hydroponie", Category = TechCategory.Batiments, Level = 2, Row = 1,
-                Description = "Débloque la ferme hydroponique (nourriture 7 M hab.).", Cost = 35000, Seconds = 90,
-                Requires = new[] { "medecine" }, Buildings = new[] { BuildingType.FermeHydroponique } },
-            new() { Id = "architecture", Name = "Architecture verticale", Category = TechCategory.Batiments, Level = 2, Row = 2,
+            new() { Id = "habitat", Name = "Habitat collectif", Category = TechCategory.Urbain, Level = 1, Row = 0,
+                Description = "Débloque la grande maison (logement 5 M hab.).", Cost = 15000, Seconds = 50,
+                Requires = new[] { "urbanisme" }, Buildings = new[] { BuildingType.GrandeMaison } },
+            new() { Id = "architecture", Name = "Architecture verticale", Category = TechCategory.Urbain, Level = 2, Row = 0,
                 Description = "Débloque les immeubles (logement 8 M hab.).", Cost = 35000, Seconds = 90,
-                Requires = new[] { "urbanisme", "commerce" }, Buildings = new[] { BuildingType.Immeubles } },
-            new() { Id = "genetique", Name = "Génétique", Category = TechCategory.Batiments, Level = 2, Row = 0,
-                Description = "Croissance de la population +30 % sur toutes vos planètes.", Cost = 40000, Seconds = 100,
-                Requires = new[] { "medecine" } },
-            new() { Id = "loisirs", Name = "Loisirs de masse", Category = TechCategory.Batiments, Level = 3, Row = 2,
+                Requires = new[] { "habitat", "commerce" }, Buildings = new[] { BuildingType.Immeubles } },
+            new() { Id = "loisirs", Name = "Loisirs de masse", Category = TechCategory.Urbain, Level = 3, Row = 0,
                 Description = "Débloque le stade (moral +8).", Cost = 45000, Seconds = 110,
                 Requires = new[] { "architecture" }, Buildings = new[] { BuildingType.Stade } },
-            new() { Id = "robotique", Name = "Robotique", Category = TechCategory.Batiments, Level = 3, Row = 3,
-                Description = "Production (bâtiments et unités) +25 % sur toutes vos planètes.", Cost = 60000, Seconds = 140,
-                Requires = new[] { "sciences", "fission" } },
-            new() { Id = "fusion", Name = "Fusion nucléaire", Category = TechCategory.Batiments, Level = 4, Row = 1,
+            // Alimentation
+            new() { Id = "restauration", Name = "Restauration collective", Category = TechCategory.Urbain, Level = 1, Row = 1,
+                Description = "Débloque la cantine publique (nourriture 4,5 M hab.).", Cost = 15000, Seconds = 50,
+                Requires = new[] { "urbanisme" }, Buildings = new[] { BuildingType.CantinePublique } },
+            new() { Id = "hydroponie", Name = "Hydroponie", Category = TechCategory.Urbain, Level = 2, Row = 1,
+                Description = "Débloque la ferme hydroponique (nourriture 7 M hab.).", Cost = 35000, Seconds = 90,
+                Requires = new[] { "restauration" }, Buildings = new[] { BuildingType.FermeHydroponique } },
+            // Santé
+            new() { Id = "medecine", Name = "Médecine moderne", Category = TechCategory.Urbain, Level = 1, Row = 2,
+                Description = "Débloque l'hôpital (santé de 6 M hab.).", Cost = 15000, Seconds = 50,
+                Requires = new[] { "urbanisme" }, Buildings = new[] { BuildingType.Hopital } },
+            new() { Id = "genetique", Name = "Génétique", Category = TechCategory.Urbain, Level = 2, Row = 2,
+                Description = "Croissance de la population +30 % sur toutes vos planètes.", Cost = 40000, Seconds = 100,
+                Requires = new[] { "medecine" } },
+            // Énergie
+            new() { Id = "solaire", Name = "Énergie solaire", Category = TechCategory.Urbain, Level = 0, Row = 3,
+                Description = "Centrale solaire.", Buildings = new[] { BuildingType.CentraleSolaire } },
+            new() { Id = "fission", Name = "Fission nucléaire", Category = TechCategory.Urbain, Level = 1, Row = 3,
+                Description = "Débloque la centrale nucléaire (énergie +30).", Cost = 25000, Seconds = 70,
+                Requires = new[] { "solaire" }, Buildings = new[] { BuildingType.CentraleNucleaire } },
+            new() { Id = "fusion", Name = "Fusion nucléaire", Category = TechCategory.Urbain, Level = 4, Row = 3,
                 Description = "Débloque la centrale à fusion (énergie +70).", Cost = 70000, Seconds = 150,
                 Requires = new[] { "fission", "hydroponie" }, Buildings = new[] { BuildingType.CentraleFusion } },
+            // Économie et sciences
+            new() { Id = "commerce", Name = "Commerce", Category = TechCategory.Urbain, Level = 0, Row = 4,
+                Description = "Centre d'affaires.", Buildings = new[] { BuildingType.CentreAffaires } },
+            new() { Id = "sciences", Name = "Sciences", Category = TechCategory.Urbain, Level = 0, Row = 5,
+                Description = "Les trois centres de recherche.",
+                Buildings = new[] { BuildingType.RechercheBatiments, BuildingType.RechercheVaisseaux, BuildingType.RechercheBlindes } },
+            new() { Id = "robotique", Name = "Robotique", Category = TechCategory.Urbain, Level = 3, Row = 5,
+                Description = "Production (bâtiments et unités) +25 % sur toutes vos planètes.", Cost = 60000, Seconds = 140,
+                Requires = new[] { "sciences", "fission" } },
+            // Industrie : chantiers spatiaux et usines de blindés plus rapides
+            new() { Id = "chaines", Name = "Chaînes de montage", Category = TechCategory.Urbain, Level = 2, Row = 6,
+                Description = "Chantiers spatiaux et usines de blindés : production x2.", Cost = 40000, Seconds = 100,
+                Requires = new[] { "sciences" } },
+            new() { Id = "automatisation", Name = "Usines automatisées", Category = TechCategory.Urbain, Level = 4, Row = 6,
+                Description = "Chantiers spatiaux et usines de blindés : production x3.", Cost = 90000, Seconds = 170,
+                Requires = new[] { "chaines", "robotique" } },
+            new() { Id = "nanofabrication", Name = "Nanofabrication", Category = TechCategory.Urbain, Level = 5, Row = 6,
+                Description = "Chantiers spatiaux et usines de blindés : production x4.", Cost = 160000, Seconds = 230,
+                Requires = new[] { "automatisation" } },
 
-            // ================= VAISSEAUX (armes, radars, boucliers, moteurs) =================
-            new() { Id = "spatial", Name = "Astronautique", Category = TechCategory.Vaisseaux, Level = 0, Row = 4,
+            // ================= SPATIAL : vaisseaux, missiles, boucliers, modules, radars =================
+            // Vaisseaux
+            new() { Id = "spatial", Name = "Astronautique", Category = TechCategory.Spatial, Level = 0, Row = 0,
                 Description = "Chantier spatial et vaisseau colon.",
                 Buildings = new[] { BuildingType.ChantierSpatial }, Units = new[] { UnitType.VaisseauColon } },
-            new() { Id = "radar2", Name = "Super radar", Category = TechCategory.Vaisseaux, Level = 1, Row = 5,
-                Description = "Portée radar 13 sur toutes vos planètes.", Cost = 30000, Seconds = 60, RadarLevel = 1 },
-            new() { Id = "propulsion", Name = "Propulsion ionique", Category = TechCategory.Vaisseaux, Level = 1, Row = 4,
-                Description = "Vitesse de tous vos vaisseaux +30 %.", Cost = 25000, Seconds = 70,
-                Requires = new[] { "spatial" } },
-            new() { Id = "laser", Name = "Armes laser", Category = TechCategory.Vaisseaux, Level = 2, Row = 4,
+            new() { Id = "laser", Name = "Armes laser", Category = TechCategory.Spatial, Level = 1, Row = 0,
                 Description = "Débloque le chasseur et la corvette.", Cost = 30000, Seconds = 80,
                 Requires = new[] { "spatial" }, Units = new[] { UnitType.Chasseur, UnitType.Corvette } },
-            new() { Id = "chasseurs", Name = "Chasseurs lourds", Category = TechCategory.Vaisseaux, Level = 3, Row = 4,
-                Description = "Débloque le super chasseur et l'intercepteur.", Cost = 40000, Seconds = 100,
-                Requires = new[] { "laser" }, Units = new[] { UnitType.SuperChasseur, UnitType.Intercepteur } },
-            new() { Id = "radar3", Name = "Hyper radar", Category = TechCategory.Vaisseaux, Level = 2, Row = 5,
-                Description = "Portée radar 16 sur toutes vos planètes.", Cost = 60000, Seconds = 100,
-                Requires = new[] { "radar2" }, RadarLevel = 2 },
-            new() { Id = "champs", Name = "Champs de force", Category = TechCategory.Vaisseaux, Level = 3, Row = 6,
-                Description = "Débloque le bouclier planétaire.", Cost = 45000, Seconds = 110,
-                Requires = new[] { "laser" }, Buildings = new[] { BuildingType.BouclierPlanetaire } },
-            new() { Id = "croiseur", Name = "Coques lourdes", Category = TechCategory.Vaisseaux, Level = 4, Row = 4,
+            new() { Id = "croiseur", Name = "Coques lourdes", Category = TechCategory.Spatial, Level = 3, Row = 0,
                 Description = "Débloque la corvette lourde et le destroyer.", Cost = 60000, Seconds = 140,
                 Requires = new[] { "laser", "propulsion" }, Units = new[] { UnitType.CorvetteLourde, UnitType.Destroyer } },
-            new() { Id = "particules", Name = "Canons à particules", Category = TechCategory.Vaisseaux, Level = 4, Row = 6,
+            new() { Id = "particules", Name = "Canons à particules", Category = TechCategory.Spatial, Level = 4, Row = 0,
                 Description = "Débloque le destroyer lourd.", Cost = 90000, Seconds = 170,
-                Requires = new[] { "croiseur", "champs" }, Units = new[] { UnitType.DestroyerLourd } },
-            new() { Id = "amiral", Name = "Vaisseau amiral", Category = TechCategory.Vaisseaux, Level = 5, Row = 4,
+                Requires = new[] { "croiseur" }, Units = new[] { UnitType.DestroyerLourd } },
+            new() { Id = "amiral", Name = "Vaisseau amiral", Category = TechCategory.Spatial, Level = 5, Row = 0,
                 Description = "Débloque le vaisseau amiral, le plus puissant navire.", Cost = 160000, Seconds = 220,
                 Requires = new[] { "particules" }, Units = new[] { UnitType.VaisseauAmiral } },
-            new() { Id = "radar4", Name = "Radar quantique", Category = TechCategory.Vaisseaux, Level = 4, Row = 5,
+            new() { Id = "propulsion", Name = "Propulsion ionique", Category = TechCategory.Spatial, Level = 1, Row = 1,
+                Description = "Vitesse de tous vos vaisseaux +30 %.", Cost = 25000, Seconds = 70,
+                Requires = new[] { "spatial" } },
+            new() { Id = "chasseurs", Name = "Chasseurs lourds", Category = TechCategory.Spatial, Level = 2, Row = 1,
+                Description = "Débloque le super chasseur et l'intercepteur.", Cost = 40000, Seconds = 100,
+                Requires = new[] { "laser" }, Units = new[] { UnitType.SuperChasseur, UnitType.Intercepteur } },
+            // Missiles
+            new() { Id = "missiles", Name = "Missiles à fusion", Category = TechCategory.Spatial, Level = 1, Row = 2,
+                Description = "Équipement missile : attaque +6 par emplacement.", Cost = 20000, Seconds = 60,
+                Requires = new[] { "spatial" }, Equipment = new[] { "missile_fusion" } },
+            new() { Id = "torpilles", Name = "Torpilles à protons", Category = TechCategory.Spatial, Level = 3, Row = 2,
+                Description = "Équipement missile : attaque +14 par emplacement.", Cost = 55000, Seconds = 130,
+                Requires = new[] { "missiles" }, Equipment = new[] { "torpille_proton" } },
+            new() { Id = "antimatiere", Name = "Missiles antimatière", Category = TechCategory.Spatial, Level = 5, Row = 2,
+                Description = "Équipement missile : attaque +30 par emplacement.", Cost = 140000, Seconds = 210,
+                Requires = new[] { "torpilles" }, Equipment = new[] { "missile_antimatiere" } },
+            // Boucliers
+            new() { Id = "deflecteurs", Name = "Déflecteurs", Category = TechCategory.Spatial, Level = 2, Row = 3,
+                Description = "Équipement bouclier : coque +40 par emplacement.", Cost = 30000, Seconds = 80,
+                Requires = new[] { "spatial" }, Equipment = new[] { "deflecteur" } },
+            new() { Id = "champs", Name = "Champs de force", Category = TechCategory.Spatial, Level = 3, Row = 3,
+                Description = "Bouclier à phase (coque +100 par emplacement) et bouclier planétaire.", Cost = 45000, Seconds = 110,
+                Requires = new[] { "deflecteurs" }, Buildings = new[] { BuildingType.BouclierPlanetaire }, Equipment = new[] { "bouclier_phase" } },
+            new() { Id = "quantique", Name = "Boucliers quantiques", Category = TechCategory.Spatial, Level = 5, Row = 3,
+                Description = "Équipement bouclier : coque +220 par emplacement.", Cost = 150000, Seconds = 220,
+                Requires = new[] { "champs" }, Equipment = new[] { "bouclier_quantique" } },
+            // Modules
+            new() { Id = "visee", Name = "Calculateur de tir", Category = TechCategory.Spatial, Level = 2, Row = 4,
+                Description = "Module : attaque +8 par emplacement.", Cost = 30000, Seconds = 80,
+                Requires = new[] { "laser" }, Equipment = new[] { "calculateur_tir" } },
+            new() { Id = "propaux", Name = "Propulseur auxiliaire", Category = TechCategory.Spatial, Level = 3, Row = 4,
+                Description = "Module : vitesse +2.", Cost = 45000, Seconds = 110,
+                Requires = new[] { "propulsion" }, Equipment = new[] { "propulseur_aux" } },
+            new() { Id = "nanorep", Name = "Nano-réparateurs", Category = TechCategory.Spatial, Level = 4, Row = 4,
+                Description = "Module : coque +60 par emplacement.", Cost = 80000, Seconds = 160,
+                Requires = new[] { "champs" }, Equipment = new[] { "nano_reparateurs" } },
+            // Radars
+            new() { Id = "radar2", Name = "Super radar", Category = TechCategory.Spatial, Level = 1, Row = 5,
+                Description = "Portée radar 13 sur toutes vos planètes.", Cost = 30000, Seconds = 60, RadarLevel = 1 },
+            new() { Id = "radar3", Name = "Hyper radar", Category = TechCategory.Spatial, Level = 2, Row = 5,
+                Description = "Portée radar 16 sur toutes vos planètes.", Cost = 60000, Seconds = 100,
+                Requires = new[] { "radar2" }, RadarLevel = 2 },
+            new() { Id = "radar4", Name = "Radar quantique", Category = TechCategory.Spatial, Level = 4, Row = 5,
                 Description = "Portée radar 20 sur toutes vos planètes.", Cost = 120000, Seconds = 160,
                 Requires = new[] { "radar3" }, RadarLevel = 3 },
 
-            // ================= BLINDÉS =================
-            new() { Id = "blindage", Name = "Blindage", Category = TechCategory.Blindes, Level = 0, Row = 7,
-                Description = "Usine de blindés et blindés.",
+            // ================= TERRESTRE : blindés, missiles, boucliers, modules =================
+            // Blindés
+            new() { Id = "blindage", Name = "Blindage", Category = TechCategory.Terrestre, Level = 0, Row = 0,
+                Description = "Usine de blindés et blindé léger.",
                 Buildings = new[] { BuildingType.UsineBlindes }, Units = new[] { UnitType.Blinde } },
-            new() { Id = "composite", Name = "Blindage composite", Category = TechCategory.Blindes, Level = 1, Row = 7,
+            new() { Id = "chars", Name = "Chars lourds", Category = TechCategory.Terrestre, Level = 2, Row = 0,
+                Description = "Débloque le char lourd.", Cost = 30000, Seconds = 80,
+                Requires = new[] { "blindage" }, Units = new[] { UnitType.CharLourd } },
+            new() { Id = "artillerie", Name = "Artillerie mobile", Category = TechCategory.Terrestre, Level = 3, Row = 0,
+                Description = "Débloque l'artillerie mobile.", Cost = 45000, Seconds = 110,
+                Requires = new[] { "chars" }, Units = new[] { UnitType.Artillerie } },
+            // Missiles
+            new() { Id = "roquettes", Name = "Lance-roquettes", Category = TechCategory.Terrestre, Level = 1, Row = 1,
+                Description = "Équipement missile : attaque +5 par emplacement.", Cost = 15000, Seconds = 50,
+                Requires = new[] { "blindage" }, Equipment = new[] { "lance_roquettes" } },
+            new() { Id = "guidage", Name = "Missiles guidés", Category = TechCategory.Terrestre, Level = 2, Row = 1,
+                Description = "Équipement missile : attaque +12 par emplacement.", Cost = 30000, Seconds = 80,
+                Requires = new[] { "roquettes" }, Equipment = new[] { "missile_guide" } },
+            new() { Id = "plasma", Name = "Canons à plasma", Category = TechCategory.Terrestre, Level = 4, Row = 1,
+                Description = "Équipement missile : attaque +22 par emplacement.", Cost = 60000, Seconds = 140,
+                Requires = new[] { "guidage" }, Equipment = new[] { "canon_plasma" } },
+            // Boucliers
+            new() { Id = "reactif", Name = "Blindage réactif", Category = TechCategory.Terrestre, Level = 1, Row = 2,
+                Description = "Équipement bouclier : coque +30 par emplacement.", Cost = 15000, Seconds = 50,
+                Requires = new[] { "blindage" }, Equipment = new[] { "blindage_reactif" } },
+            new() { Id = "bouclierperso", Name = "Bouclier personnel", Category = TechCategory.Terrestre, Level = 3, Row = 2,
+                Description = "Équipement bouclier : coque +80 par emplacement.", Cost = 45000, Seconds = 110,
+                Requires = new[] { "reactif" }, Equipment = new[] { "bouclier_personnel" } },
+            // Modules
+            new() { Id = "composite", Name = "Blindage composite", Category = TechCategory.Terrestre, Level = 1, Row = 3,
                 Description = "Chaque blindé en garnison assure la sécurité de deux fois plus d'habitants.", Cost = 20000, Seconds = 60,
                 Requires = new[] { "blindage" } },
-            new() { Id = "plasma", Name = "Canons à plasma", Category = TechCategory.Blindes, Level = 2, Row = 7,
-                Description = "Blindés plus puissants (combats au sol à venir).", Cost = 35000, Seconds = 90,
-                Requires = new[] { "composite" } },
+            new() { Id = "optiques", Name = "Optiques de visée", Category = TechCategory.Terrestre, Level = 2, Row = 3,
+                Description = "Module : attaque +6 par emplacement.", Cost = 25000, Seconds = 70,
+                Requires = new[] { "roquettes" }, Equipment = new[] { "optiques_visee" } },
+            new() { Id = "autorep", Name = "Autoréparation", Category = TechCategory.Terrestre, Level = 3, Row = 3,
+                Description = "Module : coque +40 par emplacement.", Cost = 40000, Seconds = 100,
+                Requires = new[] { "reactif" }, Equipment = new[] { "auto_reparation" } },
         };
 
         static readonly Dictionary<string, TechDef> byId = Techs.ToDictionary(t => t.Id);
@@ -133,15 +221,15 @@ namespace GalacticTactics.Core
 
         public static string CategoryName(TechCategory c) => c switch
         {
-            TechCategory.Batiments => "Bâtiments",
-            TechCategory.Vaisseaux => "Vaisseaux",
-            _ => "Blindés",
+            TechCategory.Urbain => "Urbain",
+            TechCategory.Spatial => "Spatial",
+            _ => "Terrestre",
         };
 
         public static BuildingType CentreOf(TechCategory c) => c switch
         {
-            TechCategory.Batiments => BuildingType.RechercheBatiments,
-            TechCategory.Vaisseaux => BuildingType.RechercheVaisseaux,
+            TechCategory.Urbain => BuildingType.RechercheBatiments,
+            TechCategory.Spatial => BuildingType.RechercheVaisseaux,
             _ => BuildingType.RechercheBlindes,
         };
 
@@ -277,19 +365,23 @@ namespace GalacticTactics.Core
 
         // ---- Bonus des technologies (lus par les règles qui n'ont pas accès à l'empire) ----
 
-        static readonly Dictionary<int, (float growth, float speed, float production, float armor)> bonuses = new();
+        static readonly Dictionary<int, (float growth, float speed, float production, float armor, float factory)> bonuses = new();
 
         public static void SyncBonuses(GameState s)
         {
+            Equipment.Sync(s);
             bonuses.Clear();
             foreach (var e in s.empires)
                 bonuses[e.id] = (Knows(e, "genetique") ? 1.3f : 1f, Knows(e, "propulsion") ? 1.3f : 1f,
-                                 Knows(e, "robotique") ? 1.25f : 1f, Knows(e, "composite") ? 2f : 1f);
+                                 Knows(e, "robotique") ? 1.25f : 1f, Knows(e, "composite") ? 2f : 1f,
+                                 Knows(e, "nanofabrication") ? 4f : Knows(e, "automatisation") ? 3f : Knows(e, "chaines") ? 2f : 1f);
         }
 
         public static float GrowthMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.growth : 1f;
         public static float SpeedMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.speed : 1f;
         public static float ProductionMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.production : 1f;
         public static float ArmorMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.armor : 1f;
+        /// <summary>Chantiers spatiaux et usines de blindés : x2, x3 puis x4 avec la recherche urbaine (industrie).</summary>
+        public static float FactoryMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.factory : 1f;
     }
 }

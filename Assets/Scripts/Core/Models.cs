@@ -13,9 +13,10 @@ namespace GalacticTactics.Core
         public bool isBuilding;
         public BuildingType building;
         public UnitType unit;
-        public float total;    // secondes à fabrication 100 %
-        public float progress; // secondes déjà accumulées
+        public float total;    // unité : prix total en € (payé au fil de la fabrication) ; bâtiment : durée en secondes
+        public float progress; // unité : € déjà dépensés ; bâtiment : secondes écoulées
         public int tileX = -1, tileY = -1; // emplacement du bâtiment sur la carte de la planète
+        public long paid;      // prix à la commande (bâtiment : payé à la pose, remboursé si on l'annule)
 
         public float Ratio => total <= 0 ? 1 : Mathf.Clamp01(progress / total);
         public string Name => isBuilding ? GameConfig.Buildings[building].Name : GameConfig.Units[unit].Name;
@@ -27,6 +28,8 @@ namespace GalacticTactics.Core
     {
         public int id;
         public string name;
+        /// <summary>Constellation (amas de planètes voisines) : « Sol » pour « Sol 3 ». Vide dans les anciennes sauvegardes.</summary>
+        public string constellation;
         public float x, y;
         public StarClass starClass;
         public float scale = 1f;
@@ -42,7 +45,10 @@ namespace GalacticTactics.Core
         /// <summary>Case (coin arrière) de chaque bâtiment sur la carte de la planète, dans le même ordre que buildings.</summary>
         public List<Vector2Int> buildingTiles = new();
         public List<ProductionItem> queue = new();
+        /// <summary>Nombre de blindés en garnison (tous modèles).</summary>
         public int armored;
+        /// <summary>Modèles des blindés en garnison ; ceux qui manquent (anciennes sauvegardes) sont des blindés légers.</summary>
+        public List<UnitType> garrison = new();
 
         /// <summary>Habitants (0 si la planète n'est pas colonisée).</summary>
         public double population;
@@ -84,6 +90,8 @@ namespace GalacticTactics.Core
         /// <summary>Recherches arrêtées et leur avancement (gardé pour plus tard).</summary>
         public List<string> pausedTechs = new();
         public List<float> pausedProgress = new();
+        /// <summary>Équipement choisi pour chaque modèle de vaisseau ou de blindé.</summary>
+        public List<UnitDesign> designs = new();
     }
 
     [Serializable]
@@ -120,7 +128,6 @@ namespace GalacticTactics.Core
         public string gameId;
         public int seed;
         public double gameTime; // secondes de jeu écoulées
-        public GalaxySize size;
         public Difficulty difficulty = Difficulty.Moyen;
         public float width, height;
         public int playerEmpireId;
@@ -142,8 +149,7 @@ namespace GalacticTactics.Core
     {
         public string playerRaceId = "solarien";
         public Difficulty difficulty = Difficulty.Moyen;
-        public GalaxySize size = GalaxySize.Moyenne;
-        public int starCount = 65;
+        public int starCount = GameConfig.StarCount;
         public int seed = Environment.TickCount;
     }
 }

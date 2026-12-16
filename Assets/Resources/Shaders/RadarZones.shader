@@ -1,5 +1,5 @@
 // Zones radar calculées par pixel : bords nets à tout niveau de zoom, cercles jamais coupés.
-// Chaque cercle : (x, y, rayon, index de couleur). Les cercles d'un même empire fusionnent ;
+// Chaque cercle : (x, y, rayon, index de couleur). Les cercles d'un même empire fusionnent en une zone unie (union lissée) ;
 // entre deux empires, la frontière passe à égale distance des deux zones.
 Shader "GalacticTactics/RadarZones"
 {
@@ -42,14 +42,24 @@ Shader "GalacticTactics/RadarZones"
                 return o;
             }
 
+            // Maximum lissé : se confond avec max() quand les valeurs sont éloignées, arrondit le raccord sinon.
+            #define BLEND 6.0
+            float smax(float a, float b)
+            {
+                float h = max(BLEND - abs(a - b), 0) / BLEND;
+                return max(a, b) + h * h * BLEND * 0.25;
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
                 // u = marge à l'intérieur de la zone (rayon - distance), maximum par empire.
                 // On garde les deux meilleurs empires (distincts) pour tracer les frontières.
-                float u1 = -1e5, u2 = -1e5;
+                // Les cercles d'un même empire sont fusionnés en douceur (union lissée) : une seule zone unie,
+                // sans arête ni pointe là où deux radars se croisent. b = meilleur cercle brut (pour les points du bord).
+                float u1 = -1e5, u2 = -1e5, b1 = -1e5, b2 = -1e5;
                 int o1 = -1, o2 = -1;
-                float2 c1 = 0;
-                float r1 = 1;
+                float2 c1 = 0, c2 = 0;
+                float r1 = 1, r2 = 1;
 
                 [loop]
                 for (int k = 0; k < _Count; k++)
@@ -59,26 +69,28 @@ Shader "GalacticTactics/RadarZones"
                     int o = (int)c.w;
                     if (o == o1)
                     {
-                        if (v > u1) { u1 = v; c1 = c.xy; r1 = c.z; }
+                        u1 = smax(u1, v);
+                        if (v > b1) { b1 = v; c1 = c.xy; r1 = c.z; }
                     }
                     else if (o == o2)
                     {
-                        u2 = max(u2, v);
-                        if (u2 > u1)
-                        {
-                            float tu = u1; int to = o1;
-                            u1 = u2; o1 = o2; u2 = tu; o2 = to;
-                            c1 = c.xy; r1 = c.z;
-                        }
+                        u2 = smax(u2, v);
+                        if (v > b2) { b2 = v; c2 = c.xy; r2 = c.z; }
                     }
                     else if (v > u1)
                     {
-                        u2 = u1; o2 = o1;
-                        u1 = v; o1 = o; c1 = c.xy; r1 = c.z;
+                        u2 = u1; o2 = o1; b2 = b1; c2 = c1; r2 = r1;
+                        u1 = v; o1 = o; b1 = v; c1 = c.xy; r1 = c.z;
                     }
                     else if (v > u2)
                     {
-                        u2 = v; o2 = o;
+                        u2 = v; o2 = o; b2 = v; c2 = c.xy; r2 = c.z;
+                    }
+                    if (u2 > u1)
+                    {
+                        float tu = u1, tb = b1, tr = r1; int to = o1; float2 tc = c1;
+                        u1 = u2; o1 = o2; b1 = b2; c1 = c2; r1 = r2;
+                        u2 = tu; o2 = to; b2 = tb; c2 = tc; r2 = tr;
                     }
                 }
 

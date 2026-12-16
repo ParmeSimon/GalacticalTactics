@@ -51,12 +51,13 @@ namespace GalacticTactics.Core
                 if (e.money >= cost + 30000) GameRules.Build(s, col, BuildingType.CentreAffaires);
             }
 
-            // Expansion : garder jusqu'à 2 vaisseaux colons en service.
+            // Expansion : garder jusqu'à N vaisseaux colons en service (selon la difficulté).
+            int maxColons = DifficultyCatalog.Get(s.difficulty).AiMaxColonShips;
             int colonShips = s.fleets.Count(f => f.ownerId == e.id && f.type == UnitType.VaisseauColon)
                              + colonies.Sum(c => c.queue.Count(q => !q.isBuilding && q.unit == UnitType.VaisseauColon));
             bool freeStars = s.stars.Any(st => !st.IsOwned && !targeted.Contains(st.id));
             var colonCost = GameConfig.Units[UnitType.VaisseauColon].Cost;
-            if (colonShips < 2 && freeStars && e.money >= colonCost + 10000)
+            if (colonShips < maxColons && freeStars && e.money >= colonCost + 10000)
             {
                 var yard = colonies.FirstOrDefault(c => c.Has(BuildingType.ChantierSpatial));
                 if (yard != null) GameRules.Recruit(s, yard, UnitType.VaisseauColon);
@@ -70,7 +71,7 @@ namespace GalacticTactics.Core
                     .OrderBy(t => t.Cost).FirstOrDefault();
                 if (tech != null) Research.Start(s, e, tech);
             }
-            foreach (var (cat, wanted, margin) in new[] { (TechCategory.Batiments, 3, 70000), (TechCategory.Vaisseaux, 3, 80000), (TechCategory.Blindes, 1, 90000) })
+            foreach (var (cat, wanted, margin) in new[] { (TechCategory.Urbain, 3, 70000), (TechCategory.Spatial, 3, 80000), (TechCategory.Terrestre, 1, 90000) })
             {
                 var centre = Research.CentreOf(cat);
                 if (Research.Level(s, e, cat) < wanted && e.money > margin && !capital.IsQueued(centre))
@@ -81,9 +82,10 @@ namespace GalacticTactics.Core
             // (les radars s'améliorent par la recherche)
 
             // Défense : usine puis blindés à la capitale quand il y a de la marge.
-            if (e.money > 90000 && !capital.Has(BuildingType.UsineBlindes))
+            // (les commandes se paient au fil de la fabrication : on compte aussi ce qui est déjà en file)
+            if (e.money > 90000 && !capital.Has(BuildingType.UsineBlindes) && !capital.IsQueued(BuildingType.UsineBlindes))
                 GameRules.Build(s, capital, BuildingType.UsineBlindes);
-            if (e.money > 70000 && capital.armored < 6)
+            if (e.money > 70000 && capital.armored + capital.queue.Count(q => !q.isBuilding && !GameConfig.Units[q.unit].IsShip) < 6)
                 GameRules.Recruit(s, capital, UnitType.Blinde);
         }
     }

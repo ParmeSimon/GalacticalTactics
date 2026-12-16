@@ -4,18 +4,19 @@ using UnityEngine;
 
 namespace GalacticTactics.Core
 {
-    public enum GalaxySize { Petite, Moyenne, Grande }
     public enum BuildingType
     {
         CentreColonie, Maisons, Restaurant, Hopital, PostePolice, CasernePompiers, Parc,
         CentraleSolaire, CentraleNucleaire, CentreAffaires, ChantierSpatial, UsineBlindes, BouclierPlanetaire,
         RechercheBatiments, RechercheVaisseaux, RechercheBlindes, Immeubles, FermeHydroponique, CentraleFusion, Stade,
+        GrandeMaison, CantinePublique,
     }
     // Valeurs fixes (sauvegardes) : 2 et 3 reprennent l'ancienne frégate et l'ancien croiseur.
     public enum UnitType
     {
         Blinde = 0, VaisseauColon = 1, Corvette = 2, Destroyer = 3,
         Chasseur = 4, SuperChasseur = 5, Intercepteur = 6, CorvetteLourde = 7, DestroyerLourd = 8, VaisseauAmiral = 9,
+        CharLourd = 10, Artillerie = 11,
     }
     public enum StarClass { Jaune, Orange, Rouge, Blanche, Bleue }
 
@@ -42,7 +43,10 @@ namespace GalacticTactics.Core
         public float Morale;       // bonus de moral
 
         // ---- Carte de la planète ----
-        public int Size = 1;           // emprise : Size x Size cases
+        public int Size = 1;           // taille du bâtiment lui-même : Size x Size cases
+        /// <summary>Emprise sur la carte : le bâtiment et sa dalle, une demi-case de parvis tout autour.
+        /// Deux bâtiments collés laissent ainsi une voie d'une case entre eux (passage des blindés).</summary>
+        public int Tiles => Size + 1;
         public string Sprite;          // visuel (Resources/UI/bat_<Sprite>)
         public bool Buildable = true;  // false : posé automatiquement (centre de colonie)
     }
@@ -66,7 +70,8 @@ namespace GalacticTactics.Core
         public bool IsShip;
         public bool IsFighter;     // petit vaisseau (chasseur, super chasseur, intercepteur)
         public int SpeedClass;     // vitesse 6, 8, 10 ou 12
-        public int Attack, Hull;   // puissance de feu et solidité (combats)
+        public int Attack, Hull;   // puissance de feu et solidité (combats), sans équipement
+        public int MissileSlots, ShieldSlots, ModuleSlots; // emplacements d'équipement (voir Equipment)
         public string Icon;        // image UI/vaisseau_<Icon>
         public float BuildSeconds; // à fabrication 100 %
 
@@ -84,6 +89,33 @@ namespace GalacticTactics.Core
         public const long StartingMoney = 150000;
         public const int StartingArmored = 2;
 
+        // ---- Rythme de la partie : tous les réglages de vitesse au même endroit ----
+        /// <summary>Multiplicateur des prix des bâtiments, unités et équipements (les tableaux plus bas sont les prix de base).</summary>
+        public const float CostScale = 2f;
+        /// <summary>Durée des recherches (x3 = trois fois plus long) et leur prix.</summary>
+        public const float ResearchTimeScale = 3f, ResearchCostScale = 2f;
+        /// <summary>Vitesse des vaisseaux sur la carte (0,4 = 2,5 fois plus lents).</summary>
+        public const float FleetSpeedScale = 0.4f;
+
+        // Production des unités façon Imperium Galactica 2 : une capacité en € par minute (à fabrication 100 %).
+        // Une commande d'unité avance au rythme de l'argent qu'on y dépense : un destroyer de 120 000 € dans un
+        // chantier à 5 000 €/min prend 24 min et coûte 5 000 €/min pendant ce temps. Deux chantiers sur la
+        // planète : deux fois plus vite, mais deux fois plus de dépense par minute. Sans argent, tout s'arrête.
+        /// <summary>Bâtiments : payés en entier à la pose, puis construits en ce temps fixe, tous en même temps.</summary>
+        public const float BuildingSeconds = 30f;
+        /// <summary>Centre d'une nouvelle colonie : 10 minutes, gratuit ; les colons s'installent à la fin.</summary>
+        public const float ColonyCentreSeconds = 600f;
+        /// <summary>Par chantier spatial (vaisseaux).</summary>
+        public const double ShipyardPerMin = 5000;
+        /// <summary>Par usine de blindés.</summary>
+        public const double TankFactoryPerMin = 3000;
+
+        static GameConfig()
+        {
+            foreach (var b in Buildings.Values) b.Cost = (long)(b.Cost * CostScale);
+            foreach (var u in Units.Values) u.Cost = (long)(u.Cost * CostScale);
+        }
+
         // ---- Radar ----
         /// <summary>
         /// Les 4 niveaux de radar. Le niveau est commun à tout l'empire : toutes ses planètes ont la même portée.
@@ -97,8 +129,36 @@ namespace GalacticTactics.Core
             new RadarDef { Name = "Radar quantique", Range = 20f, Cost = 250000, UpgradeSeconds = 240 },
         };
 
-        /// <summary>Petit radar embarqué des vaisseaux (pour explorer).</summary>
+        /// <summary>
+        /// Radar embarqué des vaisseaux : pleine portée près des radars des planètes de l'empire, puis de plus en plus
+        /// court à mesure que le vaisseau s'en éloigne (plus de relais), jusqu'à ne plus rien détecter du tout.
+        /// </summary>
         public const float RadarShip = 5f;
+        /// <summary>Portée d'un radar de vaisseau très loin de chez lui : 0, plus aucun radar.</summary>
+        public const float RadarShipMin = 0f;
+        /// <summary>Distance (au-delà du bord des radars des planètes) où le radar d'un vaisseau s'éteint.</summary>
+        public const float RadarShipFalloff = 15f;
+
+        /// <summary>
+        /// Portée du radar d'un vaisseau de cet empire à cette position : RadarShip tant qu'il est dans (ou au bord de)
+        /// la zone couverte par les radars de ses planètes, puis baisse en ligne droite jusqu'à RadarShipMin
+        /// à RadarShipFalloff unités de cette zone. Un empire sans planète n'a pas de relais : pas de radar.
+        /// </summary>
+        public static float ShipRadar(GameState s, int ownerId, Vector2 pos)
+        {
+            float gap = float.MaxValue; // distance au bord du radar de planète le plus proche (0 à l'intérieur)
+            foreach (var st in s.stars)
+            {
+                if (st.ownerId != ownerId) continue;
+                float d = (st.Position - pos).magnitude - Radar(s, st);
+                if (d < gap) gap = d;
+                if (gap <= 0) break;
+            }
+            if (gap == float.MaxValue) return RadarShipMin;
+            return Mathf.Lerp(RadarShip, RadarShipMin, Mathf.Max(0f, gap) / RadarShipFalloff);
+        }
+
+        public static float ShipRadar(GameState s, FleetData f) => ShipRadar(s, f.ownerId, f.Position);
 
         /// <summary>Paliers possibles pour la fabrication et la démographie (en %).</summary>
         public static readonly int[] StatSteps = { 50, 75, 100, 150, 200, 210 };
@@ -108,7 +168,8 @@ namespace GalacticTactics.Core
         public static float Radar(GameState s, StarData st)
         {
             var e = s.Empire(st.ownerId);
-            return e == null ? 0f : Radars[Mathf.Clamp(e.radarLevel, 0, Radars.Length - 1)].Range;
+            // Pas de radar tant que le centre de colonie n'est pas terminé.
+            return e == null || !st.Has(BuildingType.CentreColonie) ? 0f : Radars[Mathf.Clamp(e.radarLevel, 0, Radars.Length - 1)].Range;
         }
 
         public static readonly Dictionary<BuildingType, BuildingDef> Buildings = new()
@@ -172,6 +233,19 @@ namespace GalacticTactics.Core
                 Workers = 250_000, Energy = 30,
             },
 
+            // Visuels provisoires : ceux des maisons et du restaurant.
+            [BuildingType.GrandeMaison] = new BuildingDef
+            {
+                Type = BuildingType.GrandeMaison, Name = "Grande maison", Sprite = "maisons", Unique = false, Infrastructure = true,
+                Description = "Logement : 5 M hab.", Cost = 18000, UpkeepPerMin = 300, BuildSeconds = 40,
+                Workers = 30_000, Energy = -2, Housing = 5_000_000,
+            },
+            [BuildingType.CantinePublique] = new BuildingDef
+            {
+                Type = BuildingType.CantinePublique, Name = "Cantine publique", Sprite = "restaurant", Unique = false, Infrastructure = true,
+                Description = "Nourriture : 4,5 M hab.", Cost = 20000, UpkeepPerMin = 300, BuildSeconds = 40,
+                Workers = 180_000, Energy = -3, Food = 4_500_000,
+            },
             [BuildingType.Immeubles] = new BuildingDef
             {
                 Type = BuildingType.Immeubles, Name = "Immeubles", Sprite = "immeubles", Size = 2, Unique = false, Infrastructure = true,
@@ -201,20 +275,20 @@ namespace GalacticTactics.Core
             // Chaque centre ajoute 1 au niveau technique de son domaine, dans tout l'empire.
             [BuildingType.RechercheBatiments] = new BuildingDef
             {
-                Type = BuildingType.RechercheBatiments, Name = "Centre R&D bâtiments", Sprite = "labo_civil", Unique = false,
-                Description = "Niveau technique bâtiments +1", Cost = 20000, UpkeepPerMin = 500, BuildSeconds = 45,
+                Type = BuildingType.RechercheBatiments, Name = "Centre R&D urbain", Sprite = "labo_civil", Unique = false,
+                Description = "Niveau technique urbain +1", Cost = 20000, UpkeepPerMin = 500, BuildSeconds = 45,
                 Workers = 150_000, Energy = -3,
             },
             [BuildingType.RechercheVaisseaux] = new BuildingDef
             {
-                Type = BuildingType.RechercheVaisseaux, Name = "Centre R&D vaisseaux", Sprite = "labo_vaisseaux", Unique = false,
-                Description = "Niveau technique vaisseaux +1", Cost = 25000, UpkeepPerMin = 600, BuildSeconds = 50,
+                Type = BuildingType.RechercheVaisseaux, Name = "Centre R&D spatial", Sprite = "labo_vaisseaux", Unique = false,
+                Description = "Niveau technique spatial +1", Cost = 25000, UpkeepPerMin = 600, BuildSeconds = 50,
                 Workers = 180_000, Energy = -4,
             },
             [BuildingType.RechercheBlindes] = new BuildingDef
             {
-                Type = BuildingType.RechercheBlindes, Name = "Centre R&D blindés", Sprite = "labo_militaire", Unique = false,
-                Description = "Niveau technique blindés +1", Cost = 20000, UpkeepPerMin = 500, BuildSeconds = 45,
+                Type = BuildingType.RechercheBlindes, Name = "Centre R&D terrestre", Sprite = "labo_militaire", Unique = false,
+                Description = "Niveau technique terrestre +1", Cost = 20000, UpkeepPerMin = 500, BuildSeconds = 45,
                 Workers = 150_000, Energy = -3,
             },
 
@@ -227,14 +301,14 @@ namespace GalacticTactics.Core
             },
             [BuildingType.ChantierSpatial] = new BuildingDef
             {
-                Type = BuildingType.ChantierSpatial, Name = "Chantier spatial", Sprite = "chantier_spatial", Size = 2,
-                Description = "Construit des vaisseaux", Cost = 30000, UpkeepPerMin = 1000, BuildSeconds = 60,
+                Type = BuildingType.ChantierSpatial, Name = "Chantier spatial", Sprite = "chantier_spatial", Size = 2, Unique = false,
+                Description = "Vaisseaux : +5 000 € / min de production", Cost = 30000, UpkeepPerMin = 1000, BuildSeconds = 60,
                 Workers = 500_000, Energy = -4,
             },
             [BuildingType.UsineBlindes] = new BuildingDef
             {
-                Type = BuildingType.UsineBlindes, Name = "Usine de blindés", Sprite = "usine", Size = 2,
-                Description = "Produit des blindés", Cost = 25000, UpkeepPerMin = 600, BuildSeconds = 50,
+                Type = BuildingType.UsineBlindes, Name = "Usine de blindés", Sprite = "usine", Size = 2, Unique = false,
+                Description = "Blindés : +3 000 € / min de production", Cost = 25000, UpkeepPerMin = 600, BuildSeconds = 50,
                 Workers = 300_000, Energy = -3,
             },
             [BuildingType.BouclierPlanetaire] = new BuildingDef
@@ -247,72 +321,67 @@ namespace GalacticTactics.Core
 
         public static readonly Dictionary<UnitType, UnitDef> Units = new()
         {
+            // ---- Blindés (garnison au sol) ----
             [UnitType.Blinde] = new UnitDef
             {
-                Type = UnitType.Blinde, Name = "Blindé",
+                Type = UnitType.Blinde, Name = "Blindé léger",
                 Description = "Défend la planète au sol", Cost = 8000, UpkeepPerMin = 300, BuildSeconds = 15,
                 RequiredBuilding = BuildingType.UsineBlindes, IsShip = false,
+                Attack = 4, Hull = 40, MissileSlots = 1, ShieldSlots = 1, ModuleSlots = 1,
+            },
+            [UnitType.CharLourd] = new UnitDef
+            {
+                Type = UnitType.CharLourd, Name = "Char lourd",
+                Description = "Blindage épais, canon lourd", Cost = 20000, UpkeepPerMin = 600, BuildSeconds = 30,
+                RequiredBuilding = BuildingType.UsineBlindes, IsShip = false,
+                Attack = 10, Hull = 120, MissileSlots = 2, ShieldSlots = 2, ModuleSlots = 1,
+            },
+            [UnitType.Artillerie] = new UnitDef
+            {
+                Type = UnitType.Artillerie, Name = "Artillerie mobile",
+                Description = "Frappe de loin, peu protégée", Cost = 24000, UpkeepPerMin = 700, BuildSeconds = 35,
+                RequiredBuilding = BuildingType.UsineBlindes, IsShip = false,
+                Attack = 18, Hull = 50, MissileSlots = 3, ShieldSlots = 0, ModuleSlots = 1,
             },
             [UnitType.VaisseauColon] = Ship(UnitType.VaisseauColon, "Vaisseau colon", "colon", "Colonise une planète libre",
-                40000, 800, 45, speed: 8, attack: 0, hull: 120),
+                40000, 800, 45, speed: 8, attack: 0, hull: 120, slots: (0, 1, 1)),
 
             // Petits vaisseaux : vitesse 6 seuls, mais ils suivent la vitesse des navires principaux de leur flotte.
             [UnitType.Chasseur] = Ship(UnitType.Chasseur, "Chasseur", "chasseur", "Petit vaisseau d'escorte, rapide à produire",
-                6000, 150, 12, speed: 6, attack: 4, hull: 20, fighter: true),
+                6000, 150, 12, speed: 6, attack: 4, hull: 20, fighter: true, slots: (1, 0, 1)),
             [UnitType.SuperChasseur] = Ship(UnitType.SuperChasseur, "Super chasseur", "super_chasseur", "Chasseur lourdement armé",
-                10000, 250, 18, speed: 6, attack: 7, hull: 35, fighter: true),
+                10000, 250, 18, speed: 6, attack: 7, hull: 35, fighter: true, slots: (2, 0, 1)),
             [UnitType.Intercepteur] = Ship(UnitType.Intercepteur, "Intercepteur", "intercepteur", "Chasse les chasseurs ennemis",
-                9000, 220, 15, speed: 6, attack: 6, hull: 25, fighter: true),
+                9000, 220, 15, speed: 6, attack: 6, hull: 25, fighter: true, slots: (1, 1, 1)),
 
             // Navires principaux : la flotte avance à la vitesse du plus lent d'entre eux.
             [UnitType.Corvette] = Ship(UnitType.Corvette, "Corvette", "corvette", "Navire principal léger et très rapide",
-                22000, 600, 30, speed: 12, attack: 18, hull: 150),
+                22000, 600, 30, speed: 12, attack: 18, hull: 150, slots: (2, 1, 1)),
             [UnitType.CorvetteLourde] = Ship(UnitType.CorvetteLourde, "Corvette lourde", "corvette_lourde", "Corvette blindée, plus de canons",
-                38000, 1000, 45, speed: 10, attack: 30, hull: 260),
+                38000, 1000, 45, speed: 10, attack: 30, hull: 260, slots: (3, 1, 2)),
             [UnitType.Destroyer] = Ship(UnitType.Destroyer, "Destroyer", "destroyer", "Navire de ligne, gros dégâts",
-                60000, 1600, 70, speed: 10, attack: 55, hull: 500),
+                60000, 1600, 70, speed: 10, attack: 55, hull: 500, slots: (4, 2, 2)),
             [UnitType.DestroyerLourd] = Ship(UnitType.DestroyerLourd, "Destroyer lourd", "destroyer_lourd", "Cuirassé de ligne, très gros dégâts",
-                95000, 2500, 100, speed: 8, attack: 90, hull: 850),
+                95000, 2500, 100, speed: 8, attack: 90, hull: 850, slots: (6, 3, 2)),
             [UnitType.VaisseauAmiral] = Ship(UnitType.VaisseauAmiral, "Vaisseau amiral", "amiral", "Le plus puissant navire de la flotte",
-                220000, 5000, 180, speed: 6, attack: 200, hull: 2200),
+                220000, 5000, 180, speed: 6, attack: 200, hull: 2200, slots: (10, 4, 3)),
         };
 
         static UnitDef Ship(UnitType t, string name, string icon, string description, long cost, long upkeep, float seconds,
-            int speed, int attack, int hull, bool fighter = false) => new()
+            int speed, int attack, int hull, bool fighter = false, (int m, int s, int mod) slots = default) => new()
         {
             Type = t, Name = name, Icon = icon, Description = description, Cost = cost, UpkeepPerMin = upkeep, BuildSeconds = seconds,
             RequiredBuilding = BuildingType.ChantierSpatial, IsShip = true, IsFighter = fighter, SpeedClass = speed,
-            Attack = attack, Hull = hull,
+            Attack = attack, Hull = hull, MissileSlots = slots.m, ShieldSlots = slots.s, ModuleSlots = slots.mod,
         };
 
-        /// <summary>Carte deux fois plus grande qu'avant pour espacer les planètes.</summary>
-        public static Vector2 GalaxyDimensions(GalaxySize size) => size switch
-        {
-            GalaxySize.Petite => new Vector2(128, 72),
-            GalaxySize.Moyenne => new Vector2(192, 108),
-            _ => new Vector2(272, 152),
-        };
-
-        public static (int min, int max, int def) StarCountRange(GalaxySize size) => size switch
-        {
-            GalaxySize.Petite => (20, 50, 35),
-            GalaxySize.Moyenne => (40, 100, 65),
-            _ => (80, 180, 120),
-        };
-
-        public static int EmpireCount(GalaxySize size) => size switch
-        {
-            GalaxySize.Petite => 2,
-            GalaxySize.Moyenne => 3,
-            _ => 4,
-        };
-
-        public static string SizeName(GalaxySize size) => size switch
-        {
-            GalaxySize.Petite => "Petite",
-            GalaxySize.Moyenne => "Moyenne",
-            _ => "Grande",
-        };
+        // ---- La galaxie : une seule taille, toutes les races à chaque partie ----
+        /// <summary>Dimensions de la carte (unités de carte).</summary>
+        public static readonly Vector2 GalaxyDimensions = new(272, 152);
+        /// <summary>Nombre de planètes : environ 18 par race.</summary>
+        public const int StarCount = 130;
+        /// <summary>Empires en jeu : le joueur et toutes les autres races.</summary>
+        public static int EmpireCount => RaceCatalog.All.Count;
 
         public static string StarClassName(StarClass c) => c switch
         {
@@ -336,6 +405,7 @@ namespace GalacticTactics.Core
         /// <summary>Durée de jeu au format 12:34 ou 1:02:03.</summary>
         public static string Duration(double seconds)
         {
+            if (double.IsInfinity(seconds) || double.IsNaN(seconds) || seconds > 359999) return "--:--";
             var t = System.TimeSpan.FromSeconds(System.Math.Max(0, seconds));
             return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
         }

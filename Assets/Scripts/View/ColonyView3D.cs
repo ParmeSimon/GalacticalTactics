@@ -26,7 +26,7 @@ namespace GalacticTactics.View
         public Camera Cam { get; private set; }
         Light sun;
         Camera hiddenCamera;
-        Transform objectsRoot, decorRoot, overlayRoot;
+        Transform objectsRoot, overlayRoot;
         Material ghostMat, frameMat;
         readonly Dictionary<string, Material> converted = new();
         readonly List<(Material mat, Color baseColor, int kind)> nightMats = new();
@@ -96,9 +96,10 @@ namespace GalacticTactics.View
             savedProbe = RenderSettings.ambientProbe;
             savedShadowResolution = QualitySettings.shadowResolution;
             savedCascades = QualitySettings.shadowCascades;
-            QualitySettings.shadowDistance = 55f;
-            QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
-            QualitySettings.shadowCascades = 2;
+            // Ombres sobres (bâtiments seulement) : la colonie est vue de nuit, des ombres coûteuses ne se verraient pas.
+            QualitySettings.shadowDistance = 40f;
+            QualitySettings.shadowResolution = ShadowResolution.Medium;
+            QualitySettings.shadowCascades = 1;
 
             var camGo = new GameObject("ColonyCamera");
             camGo.transform.SetParent(transform, false);
@@ -116,7 +117,7 @@ namespace GalacticTactics.View
             sunGo.transform.SetParent(transform, false);
             sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.shadows = LightShadows.Soft;
+            sun.shadows = LightShadows.Hard;
             sun.shadowStrength = 0.8f;
             sun.shadowBias = 0.02f;
             sun.shadowNormalBias = 0.25f;
@@ -338,23 +339,80 @@ namespace GalacticTactics.View
         public void RebuildObjects()
         {
             foreach (Transform c in objectsRoot) Destroy(c.gameObject);
-            if (decorRoot != null) Destroy(decorRoot.gameObject);
 
             for (int i = 0; i < st.buildings.Count && i < st.buildingTiles.Count; i++)
             {
                 var def = GameConfig.Buildings[st.buildings[i]];
-                var go = Spawn("bat_" + def.Sprite, FootprintCenter(st.buildingTiles[i], def.Size), objectsRoot);
+                var go = Spawn("bat_" + def.Sprite, FootprintCenter(st.buildingTiles[i], def.Tiles, SlabTop), objectsRoot);
                 if (go != null) go.name = def.Name;
             }
             foreach (var q in st.queue)
             {
                 if (!q.isBuilding || q.tileX < 0) continue;
                 var def = GameConfig.Buildings[q.building];
-                Spawn("bat_construction" + def.Size, FootprintCenter(new Vector2Int(q.tileX, q.tileY), def.Size), objectsRoot);
+                Spawn("bat_construction" + def.Size, FootprintCenter(new Vector2Int(q.tileX, q.tileY), def.Tiles, SlabTop), objectsRoot);
             }
+            BuildSlabs();
             BuildDecor();
             Isolate(transform);
             ApplyNight();
+        }
+
+        Material slabMat;
+        const float SlabTop = 0.03f; // dessus de la dalle : les bâtiments y sont posés
+
+        /// <summary>
+        /// Dalle de béton sous chaque bâtiment et chantier, sur toute son emprise : des bâtiments collés
+        /// ont des dalles qui se rejoignent et forment un seul parvis.
+        /// </summary>
+        void BuildSlabs()
+        {
+            const float top = SlabTop, bottom = -0.06f;
+            var verts = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var tris = new List<int>();
+            void Face(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n)
+            {
+                int k = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+                for (int t = 0; t < 4; t++) normals.Add(n);
+                tris.Add(k); tris.Add(k + 1); tris.Add(k + 2);
+                tris.Add(k); tris.Add(k + 2); tris.Add(k + 3);
+            }
+            void Slab(Vector2Int at, int size)
+            {
+                float i0 = at.x, j0 = at.y, i1 = at.x + size, j1 = at.y + size;
+                // World(i, j) : x = i, z = -j. Faces orientées vers l'extérieur.
+                Face(World(i0, j0, top), World(i1, j0, top), World(i1, j1, top), World(i0, j1, top), Vector3.up);
+                Face(World(i0, j0, bottom), World(i1, j0, bottom), World(i1, j0, top), World(i0, j0, top), Vector3.forward);
+                Face(World(i1, j1, bottom), World(i0, j1, bottom), World(i0, j1, top), World(i1, j1, top), Vector3.back);
+                Face(World(i0, j1, bottom), World(i0, j0, bottom), World(i0, j0, top), World(i0, j1, top), Vector3.left);
+                Face(World(i1, j0, bottom), World(i1, j1, bottom), World(i1, j1, top), World(i1, j0, top), Vector3.right);
+            }
+            for (int i = 0; i < st.buildings.Count && i < st.buildingTiles.Count; i++)
+                Slab(st.buildingTiles[i], GameConfig.Buildings[st.buildings[i]].Tiles);
+            foreach (var q in st.queue)
+                if (q.isBuilding && q.tileX >= 0) Slab(new Vector2Int(q.tileX, q.tileY), GameConfig.Buildings[q.building].Tiles);
+            if (verts.Count == 0) return;
+
+            var mesh = new Mesh { name = "Dalles", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(normals);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            var go = new GameObject("Dalles");
+            go.transform.SetParent(objectsRoot, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            if (slabMat == null)
+            {
+                slabMat = new Material(Shader.Find("GalacticTactics/Building3D")) { color = new Color(0.72f, 0.72f, 0.70f) };
+                slabMat.SetFloat("_Glossiness", 0.15f);
+                slabMat.SetFloat("_Metallic", 0f);
+            }
+            mr.sharedMaterial = slabMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = true;
         }
 
         GameObject Spawn(string model, Vector3 pos, Transform parent, float rotY = 0f, float scale = 1f)
@@ -441,35 +499,131 @@ namespace GalacticTactics.View
             return m;
         }
 
+        // ---------------------------------------------------------------- Décors (instanciation GPU)
+        // Des milliers d'arbres et de rochers : aucun GameObject, chaque morceau de modèle est dessiné
+        // en quelques appels (1023 exemplaires par appel), sans ombre portée (la colonie est vue de nuit).
+
+        /// <summary>Morceau d'un modèle de décor : maillage, sous-maillage, matériau et position dans le modèle.</summary>
+        struct DecorPart { public Mesh mesh; public int sub; public Material mat; public Matrix4x4 local; }
+
+        /// <summary>Un morceau et toutes ses positions, par paquets de 1023 (limite d'un appel de dessin).</summary>
+        class DecorBatch
+        {
+            public DecorPart part;
+            public bool instanced;
+            public readonly List<Matrix4x4[]> chunks = new();
+            public int last; // exemplaires dans le dernier paquet
+
+            public void Add(Matrix4x4 m)
+            {
+                if (chunks.Count == 0 || last == 1023) { chunks.Add(new Matrix4x4[1023]); last = 0; }
+                chunks[chunks.Count - 1][last++] = m;
+            }
+        }
+
+        readonly Dictionary<string, DecorPart[]> decorModels = new();
+        readonly List<(string model, Matrix4x4 m)> outerDecor = new(); // paysage hors de la carte : calculé une seule fois
+        readonly List<DecorBatch> decorBatches = new();
+
+        DecorPart[] DecorParts(string model)
+        {
+            if (decorModels.TryGetValue(model, out var parts)) return parts;
+            var list = new List<DecorPart>();
+            var prefab = Resources.Load<GameObject>("Models/" + model);
+            if (prefab != null)
+            {
+                var baked = BakedMaterial(model);
+                foreach (var mf in prefab.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var mr = mf.GetComponent<MeshRenderer>();
+                    if (mr == null || mf.sharedMesh == null) continue;
+                    var mats = mr.sharedMaterials;
+                    for (int k = 0; k < mf.sharedMesh.subMeshCount && mats.Length > 0; k++)
+                    {
+                        var mat = baked != null ? baked : Convert(mats[Mathf.Min(k, mats.Length - 1)]);
+                        if (mat == null) continue;
+                        // Position du morceau dans le modèle (racine comprise) : même pose que Place().
+                        list.Add(new DecorPart { mesh = mf.sharedMesh, sub = k, mat = mat, local = mf.transform.localToWorldMatrix });
+                    }
+                }
+            }
+            parts = list.ToArray();
+            decorModels[model] = parts;
+            return parts;
+        }
+
+        static (string, Matrix4x4) Decor(string model, Vector3 pos, float rotY, float scale) =>
+            (model, Matrix4x4.TRS(pos, Quaternion.Euler(0, rotY, 0), Vector3.one * scale));
+
+        /// <summary>Nombre pseudo-aléatoire stable par case : les forêts ne bougent pas quand on construit.</summary>
+        System.Random TileRandom(int i, int j) => new(st.id * 7919 + j * 4099 + i * 131 + 7);
+
         void BuildDecor()
         {
-            decorRoot = new GameObject("Décors").transform;
-            decorRoot.SetParent(transform, false);
-            var occupied = Surface.Occupied(st);
             string key = Surface.BiomeKey(map.Biome);
-            var rnd = new System.Random(st.id * 31 + 7);
+            if (outerDecor.Count == 0) BuildOuterDecor(key);
+            var items = new List<(string model, Matrix4x4 m)>(outerDecor);
+
+            var occupied = Surface.Occupied(st);
             for (int j = 0; j < map.Size; j++)
             for (int i = 0; i < map.Size; i++)
             {
                 if (map.At(i, j) != TileKind.Sol) continue;
-                var cell = new Vector2Int(i, j);
                 int d = map.DecorAt(i, j);
-                if (d == PlanetSurface.DecorForet && !occupied.Contains(cell))
+                if (d == 0 || occupied.Contains(new Vector2Int(i, j))) continue;
+                var rnd = TileRandom(i, j);
+                if (d == PlanetSurface.DecorForet)
                 {
                     int count = 3 + rnd.Next(3);
                     for (int t = 0; t < count; t++)
                     {
                         var p = World(i + 0.15f + (float)rnd.NextDouble() * 0.7f, j + 0.15f + (float)rnd.NextDouble() * 0.7f);
-                        Spawn($"arbre_{key}_{rnd.Next(3)}", p, decorRoot, (float)rnd.NextDouble() * 360f, 0.75f + (float)rnd.NextDouble() * 0.5f);
+                        items.Add(Decor($"arbre_{key}_{rnd.Next(3)}", p, (float)rnd.NextDouble() * 360f, 0.75f + (float)rnd.NextDouble() * 0.5f));
                     }
                 }
                 else if (d == PlanetSurface.DecorRocher || d == PlanetSurface.DecorCratere)
                 {
-                    var p = World(i + 0.5f, j + 0.5f);
-                    Spawn("rocher_" + key, p, decorRoot, (float)rnd.NextDouble() * 360f, d == PlanetSurface.DecorRocher ? 1.2f : 0.7f);
+                    items.Add(Decor("rocher_" + key, World(i + 0.5f, j + 0.5f), (float)rnd.NextDouble() * 360f, d == PlanetSurface.DecorRocher ? 1.2f : 0.7f));
                 }
             }
-            // Forêts et rochers hors de la carte : le paysage continue jusqu'à l'horizon.
+
+            // Regroupement par morceau de modèle.
+            decorBatches.Clear();
+            var byPart = new Dictionary<(Mesh, int, Material), DecorBatch>();
+            foreach (var (model, m) in items)
+            foreach (var p in DecorParts(model))
+            {
+                if (!byPart.TryGetValue((p.mesh, p.sub, p.mat), out var b))
+                {
+                    b = new DecorBatch { part = p, instanced = SystemInfo.supportsInstancing && p.mat.shader.name.StartsWith("GalacticTactics/Building") };
+                    if (b.instanced) p.mat.enableInstancing = true;
+                    byPart[(p.mesh, p.sub, p.mat)] = b;
+                    decorBatches.Add(b);
+                }
+                b.Add(m * p.local);
+            }
+        }
+
+        void LateUpdate()
+        {
+            if (Cam == null) return;
+            foreach (var b in decorBatches)
+            for (int c = 0; c < b.chunks.Count; c++)
+            {
+                int count = c == b.chunks.Count - 1 ? b.last : b.chunks[c].Length;
+                if (b.instanced)
+                    Graphics.DrawMeshInstanced(b.part.mesh, b.part.sub, b.part.mat, b.chunks[c], count, null,
+                        UnityEngine.Rendering.ShadowCastingMode.Off, true, Layer, Cam);
+                else
+                    for (int k = 0; k < count; k++)
+                        Graphics.DrawMesh(b.part.mesh, b.chunks[c][k], b.part.mat, Layer, Cam, b.part.sub, null, false, true);
+            }
+        }
+
+        /// <summary>Forêts et rochers hors de la carte : le paysage continue jusqu'à l'horizon.</summary>
+        void BuildOuterDecor(string key)
+        {
+            var rnd = new System.Random(st.id * 31 + 7);
             var fn = new FastNoiseLite(st.id * 131 + 17);
             fn.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
             fn.SetFractalType(FastNoiseLite.FractalType.FBm);
@@ -490,17 +644,16 @@ namespace GalacticTactics.View
                     for (int t = 0; t < count; t++)
                     {
                         float pi = i + 0.15f + (float)rnd.NextDouble() * 0.7f, pj = j + 0.15f + (float)rnd.NextDouble() * 0.7f;
-                        Spawn($"arbre_{key}_{rnd.Next(3)}", World(pi, pj, HeightAt(pi, pj) - 0.03f), decorRoot,
-                            (float)rnd.NextDouble() * 360f, 0.8f + (float)rnd.NextDouble() * 0.5f);
+                        outerDecor.Add(Decor($"arbre_{key}_{rnd.Next(3)}", World(pi, pj, HeightAt(pi, pj) - 0.03f),
+                            (float)rnd.NextDouble() * 360f, 0.8f + (float)rnd.NextDouble() * 0.5f));
                     }
                 }
                 else if (rnd.NextDouble() < (barren ? 0.05 : 0.015))
                 {
-                    Spawn("rocher_" + key, World(i + 0.5f, j + 0.5f, y - 0.05f), decorRoot, (float)rnd.NextDouble() * 360f,
-                        0.8f + (float)rnd.NextDouble() * 0.8f);
+                    outerDecor.Add(Decor("rocher_" + key, World(i + 0.5f, j + 0.5f, y - 0.05f), (float)rnd.NextDouble() * 360f,
+                        0.8f + (float)rnd.NextDouble() * 0.8f));
                 }
             }
-            StaticBatchingUtility.Combine(decorRoot.gameObject);
         }
 
         // ---------------------------------------------------------------- Sélection et placement
@@ -582,9 +735,9 @@ namespace GalacticTactics.View
             if (ghost != null)
             {
                 var src = Resources.Load<GameObject>("Models/bat_" + def.Sprite);
-                Place(ghost.transform, src.transform, FootprintCenter(at, def.Size, 0.01f), 0f, 1f);
+                Place(ghost.transform, src.transform, FootprintCenter(at, def.Tiles, 0.01f), 0f, 1f);
             }
-            ShapeFrame(ghostFrame, at, def.Size, new Color(color.r, color.g, color.b, 0.95f));
+            ShapeFrame(ghostFrame, at, def.Tiles, new Color(color.r, color.g, color.b, 0.95f));
         }
 
         // ---------------------------------------------------------------- Jour et nuit

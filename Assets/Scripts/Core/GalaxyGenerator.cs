@@ -14,12 +14,11 @@ namespace GalacticTactics.Core
         public static GameState Create(GameSetup setup)
         {
             var rng = new System.Random(setup.seed);
-            var dims = GameConfig.GalaxyDimensions(setup.size);
+            var dims = GameConfig.GalaxyDimensions;
             var state = new GameState
             {
                 gameId = Guid.NewGuid().ToString("N").Substring(0, 12),
                 seed = setup.seed,
-                size = setup.size,
                 difficulty = setup.difficulty,
                 width = dims.x,
                 height = dims.y,
@@ -27,6 +26,7 @@ namespace GalacticTactics.Core
 
             PlaceStars(state, setup.starCount, rng);
             CreateEmpires(state, setup.playerRaceId, rng);
+            Constellations.Assign(state, rng); // noms « Sol 1 », « Orion 4 »… une fois les capitales placées
             return state;
         }
 
@@ -104,17 +104,21 @@ namespace GalacticTactics.Core
 
         static void CreateEmpires(GameState s, string playerRaceId, System.Random rng)
         {
-            int count = GameConfig.EmpireCount(s.size);
+            var diff = DifficultyCatalog.Get(s.difficulty);
+            // Toutes les races à chaque partie : le joueur et ses rivaux.
+            int count = GameConfig.EmpireCount;
             var races = new List<RaceDef> { RaceCatalog.Get(playerRaceId) };
             races.AddRange(RaceCatalog.All.Where(r => r.Id != playerRaceId).OrderBy(_ => rng.Next()).Take(count - 1));
 
-            // Points de départ éloignés les uns des autres (en proportion de la carte).
-            var anchors = count switch
+            // Points de départ régulièrement espacés sur un anneau (en proportion de la carte) : personne ne
+            // commence coincé au centre, qui reste une zone libre à conquérir. Rotation et ordre tirés au hasard.
+            var anchors = new List<Vector2>();
+            double turn = rng.NextDouble() * Math.PI * 2;
+            for (int i = 0; i < count; i++)
             {
-                2 => new List<Vector2> { new(0.1f, 0.5f), new(0.9f, 0.5f) },
-                3 => new List<Vector2> { new(0.1f, 0.15f), new(0.9f, 0.2f), new(0.5f, 0.88f) },
-                _ => new List<Vector2> { new(0.1f, 0.15f), new(0.9f, 0.85f), new(0.9f, 0.15f), new(0.1f, 0.85f) },
-            };
+                double a = turn + i * Math.PI * 2 / count;
+                anchors.Add(new Vector2(0.5f + 0.4f * (float)Math.Cos(a), 0.5f + 0.38f * (float)Math.Sin(a)));
+            }
             anchors = anchors.OrderBy(_ => rng.Next()).ToList();
 
             var used = new HashSet<int>();
@@ -128,14 +132,15 @@ namespace GalacticTactics.Core
                 used.Add(capital.id);
 
                 var race = races[i];
+                bool isPlayer = i == 0;
                 var empire = new EmpireData
                 {
                     id = i,
                     name = race.Name,
                     raceId = race.Id,
                     color = race.Color,
-                    money = GameConfig.StartingMoney,
-                    isPlayer = i == 0,
+                    money = isPlayer ? diff.StartMoney : diff.AiStartMoney,
+                    isPlayer = isPlayer,
                     capitalStarId = capital.id,
                 };
                 empire.techs.AddRange(Research.StartingTechs);
@@ -147,32 +152,107 @@ namespace GalacticTactics.Core
                 capital.scale = 1.1f;
                 capital.fabrication = 100; // monde natal : équilibré, identique pour tous
                 capital.demography = 100;
-                // Ville de départ : la capitale couvre tout juste les besoins de ses habitants.
-                foreach (var b in new[]
-                {
-                    BuildingType.CentreColonie, BuildingType.Maisons, BuildingType.Maisons,
-                    BuildingType.Restaurant, BuildingType.Restaurant, BuildingType.Hopital,
-                    BuildingType.PostePolice, BuildingType.CasernePompiers, BuildingType.Parc,
-                    BuildingType.CentraleNucleaire, BuildingType.CentreAffaires, BuildingType.ChantierSpatial,
-                    BuildingType.RechercheBatiments, BuildingType.RechercheVaisseaux,
-                })
+
+                // Les rivaux ont toujours une capitale complète ; celle du joueur dépend de la difficulté.
+                var town = isPlayer ? diff.Town : StartTown.Complete;
+                foreach (var b in TownBuildings(town))
                     Surface.AddBuilding(s, capital, b);
-                capital.armored = GameConfig.StartingArmored;
-                Population.Settle(capital, Population.CapitalStart);
+                capital.armored = isPlayer ? diff.StartArmored : GameConfig.StartingArmored;
+                Population.Settle(capital, town switch
+                {
+                    StartTown.Complete => Population.CapitalStart,
+                    StartTown.Reduite => CapitalReduced,
+                    _ => Population.Colonists,
+                });
+
+                // Facile : une deuxième planète déjà colonisée, voisine de la capitale.
+                if (isPlayer && diff.StartPlanets > 1)
+                    FoundStartColony(s, capital, i, used);
 
                 EnsureNeighbour(s, capital, rng);
 
-                // Chaque empire démarre avec un vaisseau colon prêt à partir.
-                s.fleets.Add(new FleetData
+                // Flotte de guerre de départ : destroyers et chasseurs groupés en orbite de la capitale.
+                var war = new List<UnitType>();
+                for (int k = 0; k < (isPlayer ? diff.StartDestroyers : diff.AiStartDestroyers); k++) war.Add(UnitType.Destroyer);
+                for (int k = 0; k < (isPlayer ? diff.StartFighters : diff.AiStartFighters); k++) war.Add(UnitType.Chasseur);
+
+                // Vaisseaux colons : celui du joueur voyage dans sa flotte de guerre s'il en a une
+                // (bouton COLONISER sur une planète libre pour l'envoyer) ; ceux de l'IA restent seuls.
+                int colonShips = isPlayer ? (diff.StartColonShip ? 1 : 0) : diff.AiStartColonShips;
+                for (int k = 0; k < colonShips; k++)
                 {
-                    id = s.nextFleetId++,
-                    ownerId = i,
-                    type = UnitType.VaisseauColon,
-                    Position = capital.Position,
-                    starId = capital.id,
-                });
+                    if (isPlayer && war.Count > 0) { war.Add(UnitType.VaisseauColon); continue; }
+                    s.fleets.Add(new FleetData
+                    {
+                        id = s.nextFleetId++,
+                        ownerId = i,
+                        type = UnitType.VaisseauColon,
+                        ships = new List<UnitType> { UnitType.VaisseauColon },
+                        Position = capital.Position,
+                        starId = capital.id,
+                    });
+                }
+
+                if (war.Count > 0)
+                {
+                    s.fleets.Add(new FleetData
+                    {
+                        id = s.nextFleetId++,
+                        ownerId = i,
+                        type = war[0],
+                        ships = war,
+                        Position = capital.Position,
+                        starId = capital.id,
+                    });
+                }
             }
             s.playerEmpireId = 0;
+        }
+
+        const double CapitalReduced = 2_000_000;   // habitants d'une capitale « réduite » (difficile)
+        const double StartColonyPeople = 1_000_000;
+
+        /// <summary>Bâtiments de la ville de départ selon son niveau.</summary>
+        static BuildingType[] TownBuildings(StartTown town) => town switch
+        {
+            // Couvre tout juste les besoins de 5 M d'habitants.
+            StartTown.Complete => new[]
+            {
+                BuildingType.CentreColonie, BuildingType.Maisons, BuildingType.Maisons,
+                BuildingType.Restaurant, BuildingType.Restaurant, BuildingType.Hopital,
+                BuildingType.PostePolice, BuildingType.CasernePompiers, BuildingType.Parc,
+                BuildingType.CentraleNucleaire, BuildingType.CentreAffaires, BuildingType.ChantierSpatial,
+                BuildingType.RechercheBatiments, BuildingType.RechercheVaisseaux,
+            },
+            // Le strict minimum pour 2 M d'habitants : ni santé, ni sécurité, ni recherche, ni commerce.
+            StartTown.Reduite => new[]
+            {
+                BuildingType.CentreColonie, BuildingType.Maisons, BuildingType.Restaurant,
+                BuildingType.CentraleNucleaire, BuildingType.ChantierSpatial,
+            },
+            _ => new[] { BuildingType.CentreColonie },
+        };
+
+        /// <summary>Colonie de départ supplémentaire (facile) : la planète libre la plus proche, avec une petite ville.</summary>
+        static void FoundStartColony(GameState s, StarData capital, int ownerId, HashSet<int> used)
+        {
+            var star = s.stars
+                .Where(st => !used.Contains(st.id) && !st.IsOwned)
+                .OrderBy(st => (st.Position - capital.Position).sqrMagnitude)
+                .FirstOrDefault();
+            if (star == null) return;
+            used.Add(star.id);
+            star.ownerId = ownerId;
+            star.fabrication = Mathf.Max(star.fabrication, 100);
+            star.demography = Mathf.Max(star.demography, 100);
+            foreach (var b in new[]
+            {
+                BuildingType.CentreColonie, BuildingType.Maisons, BuildingType.Restaurant,
+                BuildingType.CentraleNucleaire, BuildingType.CentreAffaires,
+            })
+                Surface.AddBuilding(s, star, b);
+            star.armored = 1;
+            Population.Settle(star, StartColonyPeople);
         }
 
         /// <summary>

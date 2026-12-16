@@ -199,7 +199,7 @@ namespace GalacticTactics.Core
             float minutes = dt / 60f;
             foreach (var st in s.stars)
             {
-                if (!st.IsOwned) continue;
+                if (!st.IsOwned || st.queue.Exists(GameRules.IsColonyCentre)) continue; // colons pas encore installés
                 bool wasRioting = IsRioting(st);
                 st.morale = Mathf.MoveTowards(st.morale, TargetMorale(st), MoraleSpeedPerMin * minutes);
                 st.population = Math.Max(1000, st.population + GrowthPerMinute(st) * minutes);

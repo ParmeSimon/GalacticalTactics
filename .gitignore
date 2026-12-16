@@ -27,3 +27,10 @@ __pycache__/
 # Sauvegardes de récupération de l'éditeur Unity
 /[Aa]ssets/_Recovery/
 /[Aa]ssets/_Recovery.meta
+
+# Tests hors Unity (dotnet test) : le projet est suivi, pas ses sorties
+!/Tools/tests/*.csproj
+/Tools/tests/bin/
+/Tools/tests/obj/
+/Tools/tests/TestResults/
+/Tools/art/galerie_vaisseaux.blend*

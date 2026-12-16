@@ -18,6 +18,16 @@ Conventions :
   "<nom>_camera_poursuite" (derrière / au-dessus, regarde le vaisseau).
 - propriétés de la racine : longueur (m), kind, faction, poussee (0..1).
 
+Modèles (un design par type ; une version « lourde » garde le design de sa version de base, avec une petite modification) :
+- chasseur, super_chasseur, intercepteur : trois chasseurs différents ;
+- corvette : « fer de lance » (joueur) / « dague » à ailes en faucille (ennemi) ;
+  corvette_lourde : même coque + surblindage, sponsons armés (joueur) / tourelles d'aile (ennemi) ;
+- destroyer : coque étagée à pont et gaillard (joueur) / lame à proue fourchue (ennemi) ;
+  destroyer_lourd : même coque + sponsons, canon axial, ceinture blindée (joueur) / lames latérales armées (ennemi) ;
+- amiral : « Cuirassé », coque massive, superstructure en gradins et tourelles triples (joueur) /
+  « Cathédrale », lame géante à trois flèches, quille et lames latérales armées (ennemi) ;
+- colon : vaisseau civil (poutre treillis, conteneurs, anneau d'habitat).
+
 Ce module ne fait rien à l'import (il définit seulement des fonctions).
 """
 import math
@@ -1831,36 +1841,17 @@ def _side_pods(S, x, z, y0, y1, r, rect=False, pylon_x=None, n_eng=1):
 # =====================================================================================
 
 CAP_J = {
-    "corvette": dict(W=1.45, H=1.3, deck=(-0.34, 0.05), tower=-0.28, tower_h=0.08, fc=False, pods=(0.16, 0.0, 0.04), ts=1.2,
-                     tur=[("D", 0.06, "haut", 2.0), ("F", 0.3, "haut", 1.7), ("F", 0.0, "bas", 1.7)],
-                     eng=[(-0.055, 0.0, 0.032), (0.055, 0.0, 0.032), (0.0, 0.0, 0.04)],
-                     rad=None, hangar=None, sponson=False, outrig=False, spinal=False, win=2, dens=1.0),
-    "corvette_lourde": dict(W=1.35, H=1.15, deck=(-0.36, 0.14), tower=-0.24, tower_h=0.065, fc=True, pods=None, ts=1.0,
-                            tur=[("D", 0.08, "haut", 2.4), ("F", 0.3, "haut", 2.0), ("D", -0.3, "haut", 2.0),
-                                 ("F", 0.1, "bas", 2.0), ("F", -0.2, "bas", 2.0)],
-                            eng=[(-0.06, 0.02, 0.026), (0.06, 0.02, 0.026), (-0.06, -0.03, 0.026), (0.06, -0.03, 0.026),
-                                 (0.0, 0.0, 0.034)],
-                            rad=(-0.3, 0.12), hangar=None, sponson=True, outrig=False, spinal=False, win=3, dens=1.3),
     "destroyer": dict(W=1.0, H=1.0, deck=(-0.38, 0.18), tower=-0.26, tower_h=0.06, fc=True, pods=None, ts=1.0,
                       tur=[("D", 0.12, "haut", 3.6), ("D", 0.0, "haut", 3.6), ("F", 0.32, "haut", 3.0), ("D", -0.33, "haut", 3.2),
                            ("F", 0.2, "bas", 3.0), ("F", -0.05, "bas", 3.0)],
                       eng=[(-0.05, 0.022, 0.024), (0.05, 0.022, 0.024), (-0.05, -0.024, 0.024), (0.05, -0.024, 0.024),
                            (0.0, 0.0, 0.03)],
                       rad=(-0.33, 0.14), hangar=(-0.12, 0.02), sponson=False, outrig=False, spinal=False, win=4, dens=1.8),
-    "destroyer_lourd": dict(W=0.85, H=0.95, deck=(-0.38, 0.2), tower=-0.27, tower_h=0.055, fc=False, pods=(0.125, 0.0, 0.026), ts=1.1,
-                            tur=[("D", 0.14, "haut", 4.6), ("D", 0.02, "haut", 4.6), ("F", 0.32, "haut", 3.8), ("D", -0.32, "haut", 4.0),
-                                 ("F", 0.22, "bas", 3.8), ("F", 0.0, "bas", 3.8), ("F", -0.22, "bas", 3.8)],
-                            eng=[(-0.06, 0.022, 0.021), (0.0, 0.025, 0.021), (0.06, 0.022, 0.021),
-                                 (-0.06, -0.025, 0.021), (0.0, -0.028, 0.021), (0.06, -0.025, 0.021)],
-                            rad=(-0.33, 0.16), hangar=(-0.14, 0.04), sponson=True, outrig=False, spinal=True, win=5, dens=1.8),
-    "amiral": dict(W=1.1, H=1.0, deck=(-0.4, 0.22), tower=-0.26, tower_h=0.05, fc=True, pods=None, ts=1.6,
-                   tur=[("D", 0.16, "haut", 8.0), ("D", 0.05, "haut", 8.0), ("F", 0.33, "haut", 6.0), ("D", -0.06, "haut", 6.5),
-                        ("D", -0.36, "haut", 6.5), ("F", 0.24, "bas", 6.0), ("F", 0.08, "bas", 6.0), ("F", -0.1, "bas", 6.0),
-                        ("F", -0.28, "bas", 6.0)],
-                   eng=[(-0.05, 0.02, 0.018), (0.0, 0.024, 0.018), (0.05, 0.02, 0.018),
-                        (-0.05, -0.022, 0.018), (0.0, -0.026, 0.018), (0.05, -0.022, 0.018)],
-                   rad=(-0.34, 0.12), hangar=(-0.16, 0.06), sponson=True, outrig=True, spinal=True, win=7, dens=1.35, tier2=True),
 }
+# Destroyer lourd = le même modèle que le destroyer, avec une petite modification : sponsons armés sur les flancs,
+# canon axial dans la proue, ceinture de surblindage et une tourelle ventrale de plus.
+CAP_J["destroyer_lourd"] = dict(CAP_J["destroyer"], tur=CAP_J["destroyer"]["tur"] + [("F", -0.25, "bas", 3.0)],
+                                sponson=True, spinal=True, armor=True, win=5)
 
 
 def _cap_joueur(S):
@@ -1933,6 +1924,11 @@ def _cap_joueur(S):
     B.shell("coque", Mm["accent"], F, -0.38 * L, 0.42 * L, _mirror_u(2.56), _mirror_u(2.4), 0.0, th * 0.6)
     B.shell("coque", Mm["accent"], F, 0.36 * L, 0.4 * L, 7.1, 9.9, th, th * 0.5)
     B.shell("coque", Mm["marquage"], F, 0.405 * L, 0.412 * L, 7.1, 9.9, th, th * 0.5)
+    # Version lourde : ceinture de surblindage sur le bas des flancs, avec un liseré de couleur
+    if c.get("armor"):
+        _plates(S, F, -0.36 * L, 0.34 * L, 2.86, 3.7, th, th * 1.4, Mm["blindage"], seed=40, seg=L * 0.06, gap=L * 0.005)
+        B.shell("coque", Mm["accent"], F, -0.34 * L, 0.32 * L, 2.86, 2.92, th * 2.4, th * 0.5)
+        B.shell("coque", Mm["accent"], F, -0.34 * L, 0.32 * L, _mirror_u(2.92), _mirror_u(2.86), th * 2.4, th * 0.5)
     # Tour de commandement
     ty, thh = c["tower"] * L, c["tower_h"] * L * c["ts"]
     zt = zd * L + 0.02 * L * H + (0.025 * L * H if c.get("tier2") else 0.0)
@@ -2057,22 +2053,13 @@ for _k in CAP_J:
 # =====================================================================================
 
 CAP_E = {
-    "corvette": dict(W=1.45, H=1.25, prong=None, keel=1.2, blades=False, spire=-0.25, pods=None, bw=1.0,
-                     tur=[(0.05, 1.5, 1.8), (-0.2, 1.5, 1.8)], vtur=[0.0], ptur=False,
-                     eng=dict(rows=1, cols=2, w=0.035, h=0.012), dens=1.0),
-    "corvette_lourde": dict(W=1.3, H=1.15, prong=0.4, keel=0.9, blades=False, spire=-0.26, pods=(0.15, 0.0, 0.035), bw=1.0,
-                            tur=[(0.1, 1.5, 2.2), (-0.1, 1.5, 2.2), (-0.3, 1.5, 2.0)], vtur=[0.05, -0.2], ptur=True,
-                            eng=dict(rows=2, cols=2, w=0.03, h=0.01), dens=1.3),
     "destroyer": dict(W=1.05, H=1.0, prong=0.5, keel=1.0, blades=False, spire=-0.28, pods=None, bw=1.0,
                       tur=[(0.12, 1.5, 3.2), (-0.04, 1.5, 3.2), (-0.2, 1.5, 3.0), (-0.34, 1.5, 3.0)], vtur=[0.1, -0.15], ptur=True,
                       eng=dict(rows=2, cols=3, w=0.022, h=0.009), dens=1.8),
-    "destroyer_lourd": dict(W=0.95, H=1.0, prong=0.5, keel=0.8, blades=True, spire=-0.3, pods=None, bw=1.2,
-                            tur=[(0.14, 1.5, 4.2), (0.0, 1.5, 4.2), (-0.14, 1.5, 4.0), (-0.28, 1.5, 4.0)], vtur=[0.12, -0.08, -0.25],
-                            ptur=True, eng=dict(rows=2, cols=3, w=0.022, h=0.009), dens=1.8),
-    "amiral": dict(W=1.1, H=1.0, prong=0.5, keel=1.0, blades=True, spire=-0.3, pods=(0.2, -0.01, 0.03), bw=1.7, crown=True,
-                   tur=[(0.16, 1.5, 7.0), (0.04, 1.5, 7.0), (-0.08, 1.5, 6.5), (-0.2, 1.5, 6.5), (-0.32, 1.5, 6.0)],
-                   vtur=[0.15, 0.0, -0.15, -0.3], ptur=True, eng=dict(rows=3, cols=3, w=0.018, h=0.008), dens=2.0),
 }
+# Destroyer lourd = le même modèle que le destroyer, avec une petite modification : lames latérales armées
+# (tourelles et tuyères) et une tourelle ventrale de plus.
+CAP_E["destroyer_lourd"] = dict(CAP_E["destroyer"], blades=True, bw=1.2, vtur=CAP_E["destroyer"]["vtur"] + [-0.3])
 
 
 def _cap_ennemi(S):
@@ -2224,6 +2211,422 @@ def _cap_ennemi(S):
 
 for _k in CAP_E:
     globals()["build_%s_ennemi" % _k] = _cap_ennemi
+
+
+# =====================================================================================
+# Corvettes : modèle propre (petit navire d'escorte nerveux, rien à voir avec le destroyer).
+# La corvette lourde garde exactement la même coque, avec une petite modification.
+# =====================================================================================
+
+def _corvette_joueur(S, lourd=False):
+    """« Fer de lance » : coque plate, large à l'arrière et effilée vers le nez, passerelle vitrée à l'avant,
+    deux nacelles moteurs sur pylônes, dérive dorsale, deux canons fixes sous le nez.
+    Lourde : ceinture de surblindage, sponsons armés de part et d'autre de la passerelle, tourelle ventrale de plus."""
+    L, Mm, B = S.L, S.M, S.B
+    th = L * 0.003
+    ts = (L / 60.0) ** 0.5  # taille des tourelles (m) : un peu plus grosses sur la lourde
+    kw = dict(t=0.6, b=0.55, ct=0.45, cb=0.5)
+
+    def sec(yf, wf, hf, zf=0.0):
+        return Sec(yf * L, wf * L, hf * L, zf * L, **kw)
+    F = [sec(-0.5, 0.11, 0.05), sec(-0.44, 0.13, 0.058), sec(-0.2, 0.12, 0.056), sec(0.05, 0.095, 0.05, -0.002),
+         sec(0.28, 0.06, 0.04, -0.006), sec(0.44, 0.026, 0.024, -0.01), sec(0.5, 0.008, 0.008, -0.012)]
+    B.loft("coque", Mm["coque"], F)
+    # Bloc moteurs arrière
+    E = [sec(-0.505, 0.105, 0.048), sec(-0.47, 0.135, 0.06), sec(-0.44, 0.13, 0.058)]
+    B.loft("coque", Mm["sombre"], E)
+    _plates(S, E, -0.5 * L, -0.445 * L, 7.2, 9.8, 0.0, th, Mm["blindage"], seg=L * 0.05, sym=False, seed=30)
+    # Blindage segmenté, bandes de couleur, marquage du nez
+    _plates(S, F, -0.43 * L, 0.46 * L, 7.25, 9.75, 0.0, th, Mm["blindage"], sym=False, seed=31, alt=Mm["coque"], alt_p=0.25)
+    _plates(S, F, -0.43 * L, 0.42 * L, 1.3, 2.35, 0.0, th, Mm["blindage"], seed=32, jag=0.15, alt=Mm["accent"], alt_p=0.15)
+    _plates(S, F, -0.4 * L, 0.3 * L, 4.15, 4.85, 0.0, th, Mm["blindage"], sym=False, seed=33)
+    B.shell("coque", Mm["accent"], F, -0.4 * L, 0.4 * L, 2.4, 2.56, 0.0, th * 0.6)
+    B.shell("coque", Mm["accent"], F, -0.4 * L, 0.4 * L, _mirror_u(2.56), _mirror_u(2.4), 0.0, th * 0.6)
+    B.shell("coque", Mm["marquage"], F, 0.36 * L, 0.37 * L, 7.1, 9.9, th, th * 0.5)
+    # Passerelle vitrée, posée sur l'avant de la coque
+    kb = dict(t=0.55, b=1.0, ct=0.6, cb=0.05)
+    BR = [Sec(-0.02 * L, 0.02 * L, 0.008 * L, 0.053 * L, **kb), Sec(0.04 * L, 0.034 * L, 0.016 * L, 0.054 * L, **kb),
+          Sec(0.16 * L, 0.03 * L, 0.014 * L, 0.047 * L, **kb), Sec(0.26 * L, 0.01 * L, 0.005 * L, 0.036 * L, **kb)]
+    B.loft("coque", Mm["coque"], BR)
+    B.shell("coque", Mm["accent"], BR, 0.0, 0.1 * L, 7.4, 9.6, 0.0, L * 0.0012)
+    B.shell("lum", Mm["hublots"], BR, 0.12 * L, 0.22 * L, 7.3, 9.7, 0.0, L * 0.0008)
+    S.windows(BR, 0.05 * L, 0.2 * L, 1.3, 1.8, 0.0, th=L * 0.0008)
+    S.greeble(frame_mat(Vector((0, 0.03 * L, 0.068 * L)), Vector((0, 0, 1))), 0.02 * L, random.Random(1), "antenne")
+    S.light(Vector((0, 0.03 * L, 0.12 * L)), "blanc")
+    # Dérive dorsale
+    Mf = Matrix.Translation((0, 0, 0.05 * L)) @ Matrix.Rotation(math.radians(-90), 4, "Y")
+    _fin(S, [(0.0, -0.48 * L), (0.0, -0.26 * L), (0.06 * L, -0.4 * L), (0.07 * L, -0.48 * L)], Mf, 0.008 * L, Mm["coque"])
+    B.slab("coque", Mm["accent"], [(0.045 * L, -0.475 * L), (0.045 * L, -0.38 * L), (0.058 * L, -0.4 * L), (0.066 * L, -0.475 * L)],
+           0.0085 * L, Mf)
+    S.light(Mf @ Vector((0.07 * L, -0.47 * L, 0.0)), "blanc")
+    # Nacelles moteurs latérales (chacune avec sa tuyère)
+    _side_pods(S, 0.19 * L, 0.0, -0.5 * L, -0.1 * L, 0.04 * L, pylon_x=0.1 * L)
+    # Armement : tourelle dorsale, tourelle ventrale, deux canons fixes sous le nez
+    S.turret_on(F, -0.13 * L, 0.5, size=1.7 * ts, inflate=th)
+    S.turret_on(F, 0.02 * L, 4.5, size=1.5 * ts, side="bas")
+    for sx in (-1, 1):
+        B.box("details", Mm["sombre"], Matrix.Translation((sx * 0.05 * L, 0.22 * L, -0.03 * L)), (0.02 * L, 0.08 * L, 0.016 * L))
+        _gun(S, (sx * 0.045 * L, 0.2 * L, -0.03 * L), (sx * 0.03 * L, 0.47 * L, -0.026 * L), 0.005 * L)
+    # Tuyères principales
+    S.engine(Vector((0, -0.508 * L, 0.0)), 0.034 * L)
+    for sx in (-1, 1):
+        S.engine(Vector((sx * 0.07 * L, -0.508 * L, 0.0)), 0.022 * L)
+    # Version lourde : même coque + surblindage, sponsons armés, tourelle ventrale arrière
+    if lourd:
+        _plates(S, F, -0.38 * L, 0.3 * L, 2.7, 3.6, th, th * 1.4, Mm["blindage"], seed=34, seg=L * 0.07, gap=L * 0.006)
+        B.shell("coque", Mm["accent"], F, -0.36 * L, 0.28 * L, 2.7, 2.78, th * 2.4, th * 0.5)
+        B.shell("coque", Mm["accent"], F, -0.36 * L, 0.28 * L, _mirror_u(2.78), _mirror_u(2.7), th * 2.4, th * 0.5)
+        kp = dict(t=0.7, b=0.7, ct=0.4, cb=0.4)
+        for sx in (-1, 1):
+            cx = sx * 0.105 * L
+            SP = [Sec(0.03 * L, 0.012 * L, 0.012 * L, 0.0, x=cx * 0.92, **kp), Sec(0.05 * L, 0.02 * L, 0.018 * L, 0.0, x=cx, **kp),
+                  Sec(0.12 * L, 0.02 * L, 0.018 * L, 0.0, x=cx, **kp), Sec(0.15 * L, 0.01 * L, 0.01 * L, 0.0, x=cx * 0.92, **kp)]
+            B.loft("coque", Mm["coque"], SP)
+            B.shell("coque", Mm["blindage"], SP, 0.04 * L, 0.13 * L, 7.2, 9.8, 0.0, th)
+            S.turret_on(SP, 0.085 * L, 0.5, size=1.2 * ts, inflate=th)
+            S.turret_on(SP, 0.085 * L, 4.5, size=1.2 * ts, side="bas")
+        S.turret_on(F, -0.28 * L, 4.5, size=1.5 * ts, side="bas")
+    # Hublots, feux, détails
+    _windows_rows(S, F, -0.34 * L, 0.2 * L, [2.25])
+    _running_lights(S, F, -0.4 * L, 0.35 * L, 1.0, 4)
+    _nav_lights(S, F, -0.05 * L, 2.5, tail=Vector((0, -0.51 * L, 0.04 * L)))
+    dens = 220 * (1.3 if lourd else 1.0)
+    _detail_pass(S, F, -0.42 * L, 0.36 * L, [(7.4, 8.0, 0.15, True), (1.0, 1.35, 0.3, True), (2.6, 2.95, 0.3, True),
+                                             (3.3, 4.0, 0.3, True), (4.0, 5.0, 0.3, False)], dens, 130, inflate=th)
+    _detail_pass(S, F, -0.42 * L, 0.36 * L, [(1.0, 1.35, 0.5, True), (3.0, 4.0, 0.4, True)], dens, 160, inflate=th,
+                 sizes=(max(0.25, L * 0.0012), L * 0.004))
+
+
+def _corvette_ennemi(S, lourd=False):
+    """« Dague » : lame centrale à profil losange, ailes en faucille tombantes avec tuyères aux saumons,
+    haute dérive dorsale, bulbe de commandement, canon lourd sous l'étrave.
+    Lourde : même coque + tourelles sur les ailes (dessus et dessous), surblindage et tourelles dorsales de plus."""
+    L, Mm, B = S.L, S.M, S.B
+    th = L * 0.003
+    ts = (L / 60.0) ** 0.5
+    kw = dict(t=0.1, b=0.22, ct=0.82, cb=0.62)
+
+    def sec(yf, wf, hf, zf=0.0):
+        return Sec(yf * L, wf * L, hf * L, zf * L, **kw)
+    F = [sec(-0.5, 0.07, 0.04), sec(-0.42, 0.09, 0.05), sec(-0.1, 0.085, 0.05), sec(0.2, 0.05, 0.036, -0.004),
+         sec(0.42, 0.016, 0.016, -0.01), sec(0.5, 0.003, 0.004, -0.012)]
+    B.loft("coque", Mm["coque"], F)
+    # Blindage en dents de scie
+    _plates(S, F, -0.44 * L, 0.4 * L, 6.95, 10.05, 0.0, th, Mm["blindage"], sym=False, seed=150, seg=L * 0.08)
+    _plates(S, F, -0.4 * L, 0.36 * L, 1.15, 2.3, 0.0, th, Mm["blindage"], seed=151, jag=0.35, seg=L * 0.06)
+    _plates(S, F, -0.42 * L, 0.2 * L, 3.2, 4.5, 0.0, th, Mm["blindage"], seed=152, jag=0.3, seg=L * 0.06)
+    B.shell("coque", Mm["accent"], F, 0.0, 0.4 * L, 7.8, 8.2, th, th * 0.6)
+    # Ailes en faucille, légèrement tombantes, liseré de couleur, tuyères et feux aux saumons
+    wp = [(0.0, -0.36 * L), (0.0, -0.06 * L), (0.2 * L, -0.34 * L), (0.22 * L, -0.44 * L)]
+    Mr, Ml = _wing_pair(S, wp, 0.016 * L, 0.006 * L, -0.008 * L, -8, Mm["coque"], x_off=0.05 * L)
+    stripe = [(0.13 * L, -0.4 * L), (0.13 * L, -0.27 * L), (0.16 * L, -0.29 * L), (0.18 * L, -0.42 * L)]
+    B.slab("coque", Mm["accent"], stripe, 0.0115 * L, Mr)
+    B.slab("coque", Mm["accent"], _mirror_pts(stripe), 0.0115 * L, Ml)
+    for M_, sx in ((Mr, 1), (Ml, -1)):
+        S.engine(M_ @ Vector((sx * 0.21 * L, -0.445 * L, 0.0)), 0.012 * L, rect=(0.012 * L, 0.005 * L))
+        S.light(M_ @ Vector((sx * 0.22 * L, -0.42 * L, 0.0)), "vert" if sx > 0 else "rouge")
+    # Haute dérive dorsale
+    Mf = Matrix.Translation((0, 0, 0.04 * L)) @ Matrix.Rotation(math.radians(-90), 4, "Y")
+    _fin(S, [(0.0, -0.46 * L), (0.0, -0.16 * L), (0.07 * L, -0.38 * L), (0.085 * L, -0.48 * L)], Mf, 0.01 * L, Mm["coque"])
+    B.slab("coque", Mm["accent"], [(0.05 * L, -0.46 * L), (0.05 * L, -0.33 * L), (0.065 * L, -0.37 * L), (0.078 * L, -0.47 * L)],
+           0.011 * L, Mf)
+    S.light(Mf @ Vector((0.085 * L, -0.47 * L, 0.0)), "blanc")
+    # Bulbe de commandement
+    zs = 0.045 * L
+    kt = dict(t=0.25, b=1.0, ct=0.75, cb=0.05)
+    T = [Sec(-0.04 * L, 0.012 * L, 0.006 * L, zs, **kt), Sec(0.0, 0.02 * L, 0.016 * L, zs + 0.006 * L, **kt),
+         Sec(0.08 * L, 0.016 * L, 0.012 * L, zs + 0.002 * L, **kt), Sec(0.14 * L, 0.004 * L, 0.004 * L, zs - 0.008 * L, **kt)]
+    B.loft("coque", Mm["blindage"], T)
+    B.shell("lum", Mm["hublots"], T, 0.0, 0.09 * L, 1.55, 1.75, 0.0, L * 0.0008)
+    B.shell("lum", Mm["hublots"], T, 0.0, 0.09 * L, _mirror_u(1.75), _mirror_u(1.55), 0.0, L * 0.0008)
+    S.greeble(frame_mat(Vector((0, -0.01 * L, zs + 0.02 * L)), Vector((0, 0, 1))), 0.015 * L, random.Random(4), "antenne")
+    # Canon lourd sous l'étrave
+    mz = Vector((0, 0.36 * L, -0.03 * L))
+    B.box("details", Mm["sombre"], Matrix.Translation((0, 0.3 * L, -0.03 * L)), (0.024 * L, 0.1 * L, 0.016 * L))
+    B.cyl("details", Mm["sombre"], mz - Vector((0, 0.08 * L, 0)), mz + Vector((0, 0.1 * L, 0)), 0.009 * L, seg=8)
+    B.cyl("details", Mm["meca"], mz + Vector((0, 0.08 * L, 0)), mz + Vector((0, 0.11 * L, 0)), 0.012 * L, seg=8)
+    B.disc("lum", Mm["feu_faction"], Matrix.Translation(mz + Vector((0, 0.111 * L, 0))) @ Matrix.Rotation(math.pi, 4, "Z"),
+           0.007 * L, seg=8)
+    e = _empty("%s_canon_%d" % (S.name, S.n_can), S.root, loc=mz + Vector((0, 0.112 * L, 0)), rot=(-math.pi / 2, 0, 0),
+               size=0.02 * L, kind="SINGLE_ARROW", collection=S.col)
+    e["tourelle"] = -1
+    e["note"] = "canon axial fixe"
+    S.n_can += 1
+    # Tourelles sur les chanfreins (paire) et sous la coque
+    for uu in (1.5, _mirror_u(1.5)):
+        S.turret_on(F, 0.12 * L, uu, size=1.6 * ts, inflate=th)
+    S.turret_on(F, -0.15 * L, 4.5, size=1.4 * ts, side="bas")
+    # Bloc moteurs : deux tuyères rectangulaires
+    EB = [sec(-0.52, 0.075, 0.038), sec(-0.47, 0.085, 0.045), sec(-0.45, 0.08, 0.042)]
+    B.loft("coque", Mm["sombre"], EB)
+    _plates(S, EB, -0.515 * L, -0.455 * L, 6.95, 10.05, 0.0, th, Mm["accent"], sym=False, seed=170, seg=L)
+    ew, eh = 0.026 * L, 0.012 * L
+    _engine_grid(S, -0.525 * L, [(-0.03 * L, 0.0), (0.03 * L, 0.0)], max(ew, eh), rect=(ew, eh), plume_len=ew * 6)
+    # Version lourde : même coque + tourelles d'aile, surblindage, deuxième paire de tourelles dorsales
+    if lourd:
+        for M_, sx in ((Mr, 1), (Ml, -1)):
+            S.turret(Matrix.Translation(M_ @ Vector((sx * 0.11 * L, -0.3 * L, 0.006 * L))), 1.3 * ts, barrels=2)
+            S.turret(Matrix.Translation(M_ @ Vector((sx * 0.11 * L, -0.3 * L, -0.006 * L))) @ Matrix.Rotation(math.pi, 4, "Y"),
+                     1.3 * ts, barrels=2)
+        _plates(S, F, -0.36 * L, 0.2 * L, 1.35, 2.1, th, th * 0.8, Mm["blindage"], seed=153, jag=0.3, seg=L * 0.04, skip=0.3)
+        for uu in (1.5, _mirror_u(1.5)):
+            S.turret_on(F, -0.1 * L, uu, size=1.5 * ts, inflate=th * 1.8)
+    # Hublots, feux, détails
+    _windows_rows(S, F, -0.3 * L, 0.05 * L, [2.4])
+    _running_lights(S, F, -0.42 * L, 0.3 * L, 2.0, 6)
+    S.light(Vector((0, -0.53 * L, 0.0)), "blanc")
+    dens = 220 * (1.3 if lourd else 1.0)
+    _detail_pass(S, F, -0.44 * L, 0.3 * L, [(7.3, 8.0, 0.35, True), (1.0, 2.0, 0.45, True), (2.0, 3.0, 0.4, True),
+                                            (4.0, 5.0, 0.3, False)], dens, 800, inflate=th)
+    _detail_pass(S, F, -0.44 * L, 0.3 * L, [(1.0, 2.0, 0.6, True), (3.0, 4.0, 0.5, True)], dens, 900, inflate=th,
+                 sizes=(max(0.25, L * 0.0015), L * 0.005))
+
+
+# =====================================================================================
+# Vaisseaux amiraux : modèle propre, sans rapport avec la coque des destroyers
+# =====================================================================================
+
+def _amiral_joueur(S):
+    """« Cuirassé » : coque très haute et très large, quille ventrale, superstructure en gradins sur trois étages,
+    tour de commandement en pagode, tourelles triples superposées à l'avant et à l'arrière, deux sponsons de bordée
+    couverts de tourelles, deux canons axiaux dans l'étrave, neuf grosses tuyères."""
+    L, Mm, B = S.L, S.M, S.B
+    th = L * 0.0022
+    kw = dict(t=0.75, b=0.65, ct=0.3, cb=0.35)
+    kd = dict(t=0.78, b=1.0, ct=0.4, cb=0.05)
+    kk = dict(t=1.0, b=0.7, ct=0.05, cb=0.45)
+    kb = dict(t=0.85, b=0.75, ct=0.3, cb=0.3)
+    kp = dict(t=0.7, b=0.7, ct=0.4, cb=0.4)
+
+    def sec(yf, wf, hf, zf=0.0, k=None):
+        return Sec(yf * L, wf * L, hf * L, zf * L, **(k or kw))
+    # Coque principale, quille, bloc moteurs
+    F = [sec(-0.5, 0.13, 0.07), sec(-0.45, 0.15, 0.08), sec(-0.1, 0.16, 0.085), sec(0.2, 0.14, 0.075),
+         sec(0.38, 0.09, 0.055, -0.005), sec(0.47, 0.045, 0.03, -0.012), sec(0.5, 0.02, 0.015, -0.015)]
+    B.loft("coque", Mm["coque"], F)
+    K = [sec(-0.44, 0.08, 0.02, -0.085, kk), sec(-0.4, 0.11, 0.03, -0.09, kk), sec(0.22, 0.1, 0.03, -0.09, kk),
+         sec(0.34, 0.05, 0.015, -0.075, kk)]
+    B.loft("coque", Mm["coque"], K)
+    E = [sec(-0.505, 0.12, 0.065), sec(-0.47, 0.155, 0.085), sec(-0.44, 0.15, 0.082)]
+    B.loft("coque", Mm["sombre"], E)
+    # Superstructure en gradins
+    D1 = [sec(-0.44, 0.09, 0.012, 0.082, kd), sec(-0.42, 0.12, 0.02, 0.092, kd), sec(0.2, 0.115, 0.02, 0.09, kd),
+          sec(0.26, 0.05, 0.01, 0.078, kd)]
+    D2 = [sec(-0.38, 0.06, 0.01, 0.118, kd), sec(-0.36, 0.085, 0.018, 0.125, kd), sec(0.06, 0.08, 0.018, 0.125, kd),
+          sec(0.11, 0.03, 0.008, 0.115, kd)]
+    D3 = [sec(-0.34, 0.04, 0.01, 0.15, kd), sec(-0.32, 0.055, 0.018, 0.157, kd), sec(-0.1, 0.05, 0.018, 0.157, kd),
+          sec(-0.06, 0.02, 0.008, 0.148, kd)]
+    for D in (D1, D2, D3):
+        B.loft("coque", Mm["coque"], D)
+    # Tour de commandement en pagode et passerelle
+    P = [sec(-0.29, 0.018, 0.01, 0.18, kd), sec(-0.27, 0.026, 0.04, 0.2, kd), sec(-0.19, 0.022, 0.036, 0.198, kd),
+         sec(-0.17, 0.01, 0.012, 0.185, kd)]
+    B.loft("coque", Mm["coque"], P)
+    BB = [sec(-0.28, 0.03, 0.008, 0.248, kb), sec(-0.22, 0.04, 0.012, 0.25, kb), sec(-0.19, 0.028, 0.007, 0.247, kb)]
+    B.loft("coque", Mm["blindage"], BB)
+    for (a, b) in ((2.25, 2.75), (6.25, 6.75)):
+        B.shell("lum", Mm["hublots"], BB, -0.27 * L, -0.195 * L, a, b, 0.0, L * 0.0006)
+    B.shell("lum", Mm["hublots"], BB, -0.2 * L, -0.19 * L, 2.25, 6.75, 0.0, L * 0.0006)
+    B.shell("coque", Mm["accent"], P, -0.27 * L, -0.19 * L, 7.4, 9.6, 0.0, L * 0.001)
+    mast = Vector((0, -0.24 * L, 0.262 * L))
+    S.greeble(frame_mat(mast, Vector((0, 0, 1))), 0.03 * L, random.Random(1), "antenne")
+    _dish(S, frame_mat(Vector((0.022 * L, -0.26 * L, 0.262 * L)), Vector((0, 0, 1))), 0.012 * L)
+    S.greeble(frame_mat(Vector((-0.022 * L, -0.25 * L, 0.262 * L)), Vector((0, 0, 1))), 0.012 * L, random.Random(2), "dome")
+    S.light(mast + Vector((0, 0, 0.075 * L)), "blanc")
+    # Sponsons de bordée
+    for sx in (-1, 1):
+        cx = sx * 0.185 * L
+        SP = [Sec(-0.37 * L, 0.012 * L, 0.014 * L, 0.0, x=cx * 0.94, **kp), Sec(-0.34 * L, 0.03 * L, 0.028 * L, 0.0, x=cx, **kp),
+              Sec(0.18 * L, 0.03 * L, 0.028 * L, 0.0, x=cx, **kp), Sec(0.24 * L, 0.012 * L, 0.012 * L, 0.0, x=cx * 0.9, **kp)]
+        B.loft("coque", Mm["coque"], SP)
+        _plates(S, SP, -0.34 * L, 0.2 * L, 7.2, 9.8, 0.0, th, Mm["blindage"], sym=False, seed=260 + sx, seg=L * 0.05)
+        _plates(S, SP, -0.33 * L, 0.18 * L, 1.2, 2.6, 0.0, th, Mm["accent"], seed=262 + sx, seg=L * 0.05, skip=0.4)
+        for yf in (-0.28, -0.16, -0.04, 0.08, 0.18):
+            S.turret_on(SP, yf * L, 0.5, size=6.0, inflate=th)
+        for yf in (-0.22, -0.04, 0.12):
+            S.turret_on(SP, yf * L, 4.5, size=5.5, side="bas")
+        S.engine(Vector((cx * 0.97, -0.372 * L, 0.0)), 0.013 * L)
+        _windows_rows(S, SP, -0.32 * L, 0.16 * L, [2.5], sym=True)
+    # Blindage, bandes, marquage
+    _plates(S, F, -0.44 * L, 0.46 * L, 7.2, 9.8, 0.0, th, Mm["blindage"], sym=False, seed=240, seg=L * 0.05, alt=Mm["coque"], alt_p=0.25)
+    _plates(S, F, -0.44 * L, 0.42 * L, 1.2, 2.3, 0.0, th, Mm["blindage"], seed=241, alt=Mm["accent"], alt_p=0.12)
+    _plates(S, F, -0.42 * L, 0.36 * L, 2.6, 3.6, 0.0, th, Mm["blindage"], seed=242, skip=0.15)
+    _plates(S, F, -0.4 * L, 0.3 * L, 4.1, 4.9, 0.0, th, Mm["blindage"], sym=False, seed=243)
+    _plates(S, K, -0.4 * L, 0.3 * L, 2.0, 4.0, 0.0, th, Mm["blindage"], seed=244, seg=L * 0.05)
+    _plates(S, E, -0.5 * L, -0.445 * L, 7.2, 9.8, 0.0, th * 1.2, Mm["blindage"], sym=False, seed=245, seg=L * 0.06)
+    for i, D in enumerate((D1, D2, D3)):
+        _plates(S, D, D[1].y, D[-2].y, 7.3, 9.7, 0.0, th * 0.8, Mm["blindage"], sym=False, seed=250 + i, seg=L * 0.04)
+        _plates(S, D, D[1].y, D[-2].y, 1.2, 2.6, 0.0, th * 0.8, Mm["accent"], seed=255 + i, seg=L * 0.04, skip=0.45)
+        _windows_rows(S, D, D[1].y + 0.01 * L, D[-2].y - 0.01 * L, [2.45])
+    B.shell("coque", Mm["accent"], F, -0.42 * L, 0.44 * L, 2.4, 2.5, 0.0, th * 0.6)
+    B.shell("coque", Mm["accent"], F, -0.42 * L, 0.44 * L, _mirror_u(2.5), _mirror_u(2.4), 0.0, th * 0.6)
+    B.shell("coque", Mm["marquage"], F, 0.42 * L, 0.43 * L, 7.1, 9.9, th, th * 0.5)
+    # Artillerie principale : tourelles triples superposées, avant et arrière
+    S.turret_on(F, 0.33 * L, 0.5, size=10.0, barrels=3, inflate=th)
+    S.turret_on(D1, 0.16 * L, 0.5, size=11.0, barrels=3, inflate=th)
+    S.turret_on(D2, 0.03 * L, 0.5, size=11.0, barrels=3, inflate=th)
+    S.turret_on(D1, -0.415 * L, 0.5, size=10.0, barrels=3, inflate=th)
+    S.turret_on(D3, -0.08 * L, 0.5, size=6.0, inflate=th)
+    # Artillerie secondaire sur les bords du premier étage, tourelles triples sous la quille
+    for yf in (-0.3, -0.15, 0.0):
+        for sx in (-1, 1):
+            S.turret_on(D1, yf * L, 0.95 if sx > 0 else _mirror_u(0.95), size=5.5, inflate=th, x=sx * 0.106 * L)
+    for yf in (0.15, -0.05, -0.25):
+        S.turret_on(K, yf * L, 4.5, size=9.0, barrels=3, side="bas")
+    # Deux canons axiaux dans l'étrave
+    for sx in (-1, 1):
+        mz = Vector((sx * 0.022 * L, 0.48 * L, -0.012 * L))
+        B.cyl("details", Mm["sombre"], mz - Vector((0, 0.08 * L, 0)), mz + Vector((0, 0.01 * L, 0)), 0.009 * L, seg=24)
+        B.cyl("details", Mm["meca"], mz, mz + Vector((0, 0.012 * L, 0)), 0.012 * L, seg=24)
+        B.disc("lum", Mm["feu_faction"], Matrix.Translation(mz + Vector((0, 0.013 * L, 0))) @ Matrix.Rotation(math.pi, 4, "Z"),
+               0.0065 * L, seg=24)
+        e = _empty("%s_canon_%d" % (S.name, S.n_can), S.root, loc=mz + Vector((0, 0.014 * L, 0)), rot=(-math.pi / 2, 0, 0),
+                   size=0.02 * L, kind="SINGLE_ARROW", collection=S.col)
+        e["tourelle"] = -1
+        e["note"] = "canon axial fixe"
+        S.n_can += 1
+    # Neuf grosses tuyères
+    for x in (-0.065, 0.0, 0.065):
+        for z in (-0.042, 0.0, 0.042):
+            S.engine(Vector((x * L, -0.508 * L, z * L)), 0.02 * L)
+    # Radiateurs, hangars de la quille, hublots, feux, détails
+    for sx in (-1, 1):
+        p, _, _ = surf(F, -0.42 * L, 2.3 if sx > 0 else 6.7)
+        _radiator(S, p + Vector((0, 0, 0.03 * L)), sx, 0.05 * L, 0.05 * L, n=10)
+    _hangar(S, K, -0.3 * L, -0.05 * L, 2.5, 0.02 * L, 0.025 * L)
+    _windows_rows(S, F, -0.42 * L, 0.38 * L, [2.15, 2.25])
+    _running_lights(S, F, -0.44 * L, 0.42 * L, 1.0, 9)
+    _nav_lights(S, F, 0.0, 2.5, tail=Vector((0, -0.51 * L, 0.07 * L)))
+    dens = 320
+    _detail_pass(S, F, -0.44 * L, 0.42 * L, [(7.2, 7.8, 0.2, True), (1.0, 1.4, 0.3, True), (2.6, 3.0, 0.3, True),
+                                             (3.3, 4.0, 0.3, True), (4.0, 5.0, 0.25, False)], dens, 270, inflate=th)
+    for i, D in enumerate((D1, D2, D3)):
+        _detail_pass(S, D, D[1].y, D[-2].y, [(7.4, 8.0, 0.2, True), (1.0, 2.0, 0.25, True)], dens, 280 + 10 * i, inflate=th)
+    _detail_pass(S, K, -0.4 * L, 0.3 * L, [(2.0, 3.0, 0.3, True), (3.5, 5.5, 0.3, False)], dens, 310)
+    _detail_pass(S, F, -0.44 * L, 0.42 * L, [(1.0, 2.3, 0.6, True), (2.6, 4.0, 0.6, True)], dens, 320, inflate=th,
+                 sizes=(max(0.3, L * 0.001), L * 0.0035))
+
+
+def _amiral_ennemi(S):
+    """« Cathédrale » : très grosse lame haute à profil losange, arête dorsale portant trois flèches de hauteur croissante,
+    immense quille ventrale, deux grandes lames latérales tombantes couvertes de tourelles, rangées de tourelles sur les
+    chanfreins, éperon armé d'un canon lourd, grille de douze tuyères."""
+    L, Mm, B = S.L, S.M, S.B
+    th = L * 0.0025
+    kw = dict(t=0.1, b=0.22, ct=0.82, cb=0.62)
+    kr = dict(t=0.15, b=1.0, ct=0.85, cb=0.05)
+
+    def sec(yf, wf, hf, zf=0.0):
+        return Sec(yf * L, wf * L, hf * L, zf * L, **kw)
+    F = [sec(-0.5, 0.09, 0.06), sec(-0.42, 0.12, 0.08), sec(-0.05, 0.125, 0.085), sec(0.25, 0.08, 0.06, -0.005),
+         sec(0.42, 0.03, 0.025, -0.012), sec(0.5, 0.004, 0.006, -0.016)]
+    B.loft("coque", Mm["coque"], F)
+    _plates(S, F, -0.44 * L, 0.42 * L, 6.95, 10.05, 0.0, th, Mm["blindage"], sym=False, seed=350, seg=L * 0.05)
+    _plates(S, F, -0.42 * L, 0.38 * L, 1.15, 2.3, 0.0, th, Mm["blindage"], seed=351, jag=0.35, seg=L * 0.045)
+    _plates(S, F, -0.36 * L, 0.2 * L, 1.35, 2.1, th, th * 0.8, Mm["blindage"], seed=352, jag=0.3, seg=L * 0.035, skip=0.3)
+    _plates(S, F, -0.42 * L, 0.3 * L, 3.2, 4.5, 0.0, th, Mm["blindage"], seed=353, jag=0.3, seg=L * 0.045)
+    B.shell("coque", Mm["accent"], F, 0.1 * L, 0.44 * L, 7.8, 8.2, th, th * 0.6)
+    # Arête dorsale et trois flèches de hauteur croissante vers l'arrière
+    R = [Sec(-0.47 * L, 0.008 * L, 0.014 * L, 0.075 * L, **kr), Sec(-0.4 * L, 0.016 * L, 0.035 * L, 0.09 * L, **kr),
+         Sec(0.1 * L, 0.016 * L, 0.03 * L, 0.085 * L, **kr), Sec(0.3 * L, 0.005 * L, 0.008 * L, 0.06 * L, **kr)]
+    B.loft("coque", Mm["blindage"], R)
+    B.shell("coque", Mm["accent"], R, -0.42 * L, 0.2 * L, 7.6, 8.4, 0.0, L * 0.0012)
+    kt = dict(t=0.25, b=1.0, ct=0.75, cb=0.05)
+    for k, (ty, sk) in enumerate(((-0.32, 2.4), (-0.15, 1.6), (0.02, 1.0))):
+        ty *= L
+        z0 = 0.08 * L
+        r = sk ** 0.5
+        T = [Sec(ty - 0.05 * L * r, 0.016 * L, 0.01 * L, z0, **kt), Sec(ty - 0.025 * L * r, 0.026 * L, 0.03 * L * sk, z0 + 0.012 * L * sk, **kt),
+             Sec(ty + 0.01 * L * r, 0.024 * L, 0.026 * L * sk, z0 + 0.008 * L * sk, **kt), Sec(ty + 0.04 * L * r, 0.005 * L, 0.006 * L, z0 - 0.004 * L, **kt)]
+        B.loft("coque", Mm["blindage"], T)
+        B.shell("lum", Mm["hublots"], T, ty - 0.02 * L * r, ty + 0.03 * L * r, 1.55, 1.75, 0.0, L * 0.0008)
+        B.shell("lum", Mm["hublots"], T, ty - 0.02 * L * r, ty + 0.03 * L * r, _mirror_u(1.75), _mirror_u(1.55), 0.0, L * 0.0008)
+        B.shell("coque", Mm["accent"], T, ty - 0.04 * L * r, ty + 0.035 * L * r, 7.6, 9.4, 0.0, L * 0.0012)
+        tip = Vector((0, ty - 0.01 * L, z0 + 0.04 * L * sk))
+        for j in range(3 if k == 0 else 1):
+            S.greeble(frame_mat(tip + Vector(((j - 1) * 0.006 * L, -0.01 * L * j, 0)), Vector((0, 0, 1))), 0.012 * L * sk ** 0.5,
+                      random.Random(10 * k + j), "antenne")
+        S.light(tip + Vector((0, 0, 0.02 * L * sk)), "blanc")
+    # Immense quille ventrale
+    kp = [(0.0, -0.44 * L), (0.0, 0.15 * L), (0.08 * L, -0.05 * L), (0.11 * L, -0.38 * L)]
+    Mk = Matrix.Translation((0, 0, -0.07 * L)) @ Matrix.Rotation(math.radians(90), 4, "Y")
+    B.wing("coque", Mm["coque"], kp, 0.02 * L, 0.008 * L, Mk, root_x=0.0)
+    B.slab("coque", Mm["accent"], [(0.07 * L, -0.42 * L), (0.07 * L, -0.1 * L), (0.085 * L, -0.08 * L), (0.105 * L, -0.38 * L)],
+           0.0205 * L, Mk)
+    # Grandes lames latérales tombantes, couvertes de tourelles, tuyère et feu au bout
+    for sx in (-1, 1):
+        bp = [(0.0, -0.4 * L), (0.0, 0.05 * L), (0.17 * L, -0.22 * L), (0.2 * L, -0.38 * L)]
+        Mb = Matrix.Translation((sx * 0.11 * L, 0, -0.02 * L)) @ Matrix.Rotation(sx * math.radians(18), 4, "Y")
+        B.wing("coque", Mm["coque"], bp if sx > 0 else _mirror_pts(bp), 0.02 * L, 0.008 * L, Mb, root_x=0.0)
+        sp = [(0.11 * L, -0.38 * L), (0.11 * L, -0.28 * L), (0.17 * L, -0.235 * L), (0.19 * L, -0.37 * L)]
+        B.slab("coque", Mm["accent"], sp if sx > 0 else _mirror_pts(sp), 0.0205 * L, Mb)
+        for yy, xx in ((-0.3, 0.14), (-0.18, 0.09), (-0.06, 0.05), (-0.3, 0.06)):
+            p = Mb @ Vector((sx * xx * L, yy * L, 0.008 * L))
+            S.turret(Matrix.Translation(p), 6.0, barrels=2)
+            p2 = Mb @ Vector((sx * xx * L, yy * L, -0.008 * L))
+            S.turret(Matrix.Translation(p2) @ Matrix.Rotation(math.pi, 4, "Y"), 6.0, barrels=2)
+        S.engine(Mb @ Vector((sx * 0.185 * L, -0.385 * L, 0)), 0.014 * L, rect=(0.014 * L, 0.005 * L))
+        S.light(Mb @ Vector((sx * 0.2 * L, -0.37 * L, 0.0)), "vert" if sx > 0 else "rouge")
+    # Rangées de tourelles sur les chanfreins, tourelles ventrales
+    for yf in (0.3, 0.2, 0.1, 0.0, -0.1, -0.22, -0.4):
+        for uu in (1.5, _mirror_u(1.5)):
+            S.turret_on(F, yf * L, uu, size=6.5, inflate=th)
+    for yf in (0.22, 0.05, -0.2):
+        for uu in (3.6, _mirror_u(3.6)):
+            S.turret_on(F, yf * L, uu, size=6.0, side="bas")
+    # Éperon : canon lourd sous l'étrave et deux canons de flanc
+    for (mz, r) in ((Vector((0, 0.42 * L, -0.04 * L)), 0.016 * L), (Vector((0.045 * L, 0.3 * L, -0.03 * L)), 0.01 * L),
+                    (Vector((-0.045 * L, 0.3 * L, -0.03 * L)), 0.01 * L)):
+        B.cyl("details", Mm["sombre"], mz - Vector((0, 0.06 * L, 0)), mz + Vector((0, 0.05 * L, 0)), r, seg=8)
+        B.cyl("details", Mm["meca"], mz + Vector((0, 0.04 * L, 0)), mz + Vector((0, 0.06 * L, 0)), r * 1.3, seg=8)
+        B.disc("lum", Mm["feu_faction"], Matrix.Translation(mz + Vector((0, 0.061 * L, 0))) @ Matrix.Rotation(math.pi, 4, "Z"),
+               r * 0.7, seg=8)
+        e = _empty("%s_canon_%d" % (S.name, S.n_can), S.root, loc=mz + Vector((0, 0.062 * L, 0)), rot=(-math.pi / 2, 0, 0),
+                   size=0.02 * L, kind="SINGLE_ARROW", collection=S.col)
+        e["tourelle"] = -1
+        e["note"] = "canon axial fixe"
+        S.n_can += 1
+    # Bloc moteurs : grille de douze tuyères rectangulaires
+    EB = [sec(-0.52, 0.085, 0.055), sec(-0.47, 0.12, 0.078), sec(-0.45, 0.115, 0.075)]
+    B.loft("coque", Mm["sombre"], EB)
+    _plates(S, EB, -0.515 * L, -0.455 * L, 6.95, 10.05, 0.0, th, Mm["accent"], sym=False, seed=370, seg=L)
+    ew, eh = 0.018 * L, 0.01 * L
+    _engine_grid(S, -0.525 * L, [((c_ - 1.5) * ew * 2.25, (r_ - 1) * eh * 2.6) for r_ in range(3) for c_ in range(4)],
+                 ew, rect=(ew, eh), plume_len=ew * 6)
+    # Hublots, feux, détails
+    _windows_rows(S, F, -0.4 * L, 0.3 * L, [2.2, 2.5])
+    _windows_rows(S, F, -0.35 * L, 0.2 * L, [3.4])
+    _running_lights(S, F, -0.44 * L, 0.36 * L, 2.0, 10)
+    S.light(Vector((0, -0.53 * L, 0.0)), "blanc")
+    dens = 340
+    _detail_pass(S, F, -0.44 * L, 0.36 * L, [(7.3, 8.0, 0.35, True), (1.0, 2.0, 0.45, True), (2.0, 3.0, 0.4, True),
+                                             (3.0, 4.0, 0.4, True), (4.0, 5.0, 0.3, False)], dens, 900, inflate=th)
+    _detail_pass(S, F, -0.44 * L, 0.36 * L, [(1.0, 2.0, 0.8, True), (3.0, 4.0, 0.6, True)], dens, 950, inflate=th,
+                 sizes=(max(0.35, L * 0.0012), L * 0.004))
+
+
+def build_amiral_joueur(S):
+    _amiral_joueur(S)
+
+
+def build_amiral_ennemi(S):
+    _amiral_ennemi(S)
+
+
+def build_corvette_joueur(S):
+    _corvette_joueur(S, lourd=False)
+
+
+def build_corvette_lourde_joueur(S):
+    _corvette_joueur(S, lourd=True)
+
+
+def build_corvette_ennemi(S):
+    _corvette_ennemi(S, lourd=False)
+
+
+def build_corvette_lourde_ennemi(S):
+    _corvette_ennemi(S, lourd=True)
 
 
 

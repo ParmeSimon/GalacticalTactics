@@ -25,11 +25,20 @@ namespace GalacticTactics.View
 
         class FleetVis
         {
-            public SpriteRenderer sprite;
+            public GameObject root;     // position de la flotte
+            public Transform model;     // marqueur (3D, ou sprite de secours) : orientation et rotation sur lui-même
+            public string marker;       // marqueur affiché : vaisseau ou chasseur
             public LineRenderer line;
             public Vector3 current;
             public bool placed;
+            public float spinPhase;
+            public Vector2 heading = Vector2.right; // cap affiché (direction du nez sur la carte)
+            public bool flat;           // sprite de secours (modèle 3D absent)
         }
+
+        // Marqueurs de la carte : toujours la même taille, quel que soit le vaisseau (l'échelle réelle ne compte qu'en combat).
+        const float MarkerSize = 1.3f, FighterMarkerSize = 0.9f;
+        const float SpinSpeed = 60f;    // tonneaux : degrés par seconde autour de l'axe nez-queue
 
         GameState state;
         Visibility vis;
@@ -240,8 +249,9 @@ namespace GalacticTactics.View
             {
                 if (n >= MaxRadarCircles) break;
                 if (f.ownerId != state.playerEmpireId || !fleets.TryGetValue(f.id, out var fv) || !fv.placed) continue;
-                if (CoveredByPlanetRadar(fv.current, GameConfig.RadarShip)) continue;
-                shipCircles[n++] = new Vector4(fv.current.x, fv.current.y, GameConfig.RadarShip, 0);
+                float range = GameConfig.ShipRadar(state, f.ownerId, fv.current); // diminue loin des planètes
+                if (range <= 0.05f || CoveredByPlanetRadar(fv.current, range)) continue; // radar éteint : pas de cercle
+                shipCircles[n++] = new Vector4(fv.current.x, fv.current.y, range, 0);
             }
             shipColors[0] = ShipRadarColor;
             shipRadarMat.SetVectorArray("_Circles", shipCircles);
@@ -262,7 +272,9 @@ namespace GalacticTactics.View
                 if (!st.IsOwned || (vis != null && !vis.IsStarVisible(st))) continue;
                 int idx = state.empires.FindIndex(e => e.id == st.ownerId);
                 if (idx < 0 || idx >= radarColors.Length) continue;
-                radarCircles[n++] = new Vector4(st.x, st.y, GameConfig.Radar(state, st), idx);
+                float r = GameConfig.Radar(state, st);
+                if (r <= 0f) continue; // colonie en construction : pas encore de radar
+                radarCircles[n++] = new Vector4(st.x, st.y, r, idx);
             }
             // Zone jaune du joueur : masque du calque bleu des vaisseaux (le bleu passe dessous).
             shipMaskCount = 0;
@@ -285,22 +297,21 @@ namespace GalacticTactics.View
             foreach (var id in fleets.Keys.ToList())
             {
                 if (alive.Contains(id)) continue;
-                Destroy(fleets[id].sprite.gameObject);
+                Destroy(fleets[id].root);
                 fleets.Remove(id);
             }
 
             foreach (var f in state.fleets)
             {
-                if (fleets.ContainsKey(f.id)) continue;
+                if (fleets.TryGetValue(f.id, out var existing))
+                {
+                    // La composition a changé (chasseurs rejoints par un navire, ou l'inverse) : autre marqueur.
+                    if (existing.marker != MarkerFor(f)) BuildMarker(existing, f);
+                    continue;
+                }
                 var go = new GameObject("Fleet " + f.id);
                 go.transform.SetParent(transform, false);
-                var sr = go.AddComponent<SpriteRenderer>();
-                sr.sprite = ProceduralArt.Ship;
-                sr.sortingOrder = 30;
-                sr.sharedMaterial = ProceduralArt.SpriteMaterial;
                 var ec = state.Empire(f.ownerId).color;
-                sr.color = Color.Lerp(ec, Color.white, 0.35f);
-                go.transform.localScale = Vector3.one * (f.type == UnitType.VaisseauColon ? 0.85f : GameConfig.Units[f.type].IsFighter ? 0.5f : f.Count > 1 ? 0.8f : 0.65f);
 
                 var lineGo = new GameObject("Route");
                 lineGo.transform.SetParent(go.transform, false);
@@ -313,8 +324,52 @@ namespace GalacticTactics.View
                 line.startColor = new Color(ec.r, ec.g, ec.b, 0.8f);
                 line.endColor = new Color(ec.r, ec.g, ec.b, 0.15f);
 
-                fleets[f.id] = new FleetVis { sprite = sr, line = line };
+                var fv = new FleetVis { root = go, line = line, spinPhase = Random.value * 360f };
+                BuildMarker(fv, f);
+                fleets[f.id] = fv;
             }
+        }
+
+        /// <summary>Flotte composée uniquement de chasseurs (chasseur, super chasseur, intercepteur) : marqueur chasseur.</summary>
+        static string MarkerFor(FleetData f) =>
+            f.Ships.All(t => GameConfig.Units[t].IsFighter) ? ShipModels.MarkerFighter : ShipModels.MarkerShip;
+
+        /// <summary>(Re)crée le marqueur d'une flotte : petit vaisseau 3D à la couleur de l'empire (sprite si le modèle manque).</summary>
+        void BuildMarker(FleetVis fv, FleetData f)
+        {
+            if (fv.model != null) Destroy(fv.model.gameObject);
+            fv.flat = false;
+            fv.marker = MarkerFor(f);
+            var tint = Color.Lerp(state.Empire(f.ownerId).color, Color.white, 0.35f);
+            var holder = new GameObject("Marker").transform;
+            holder.SetParent(fv.root.transform, false);
+            bool fighter = fv.marker == ShipModels.MarkerFighter;
+            var model = ShipModels.Spawn(fv.marker, holder, fighter ? FighterMarkerSize : MarkerSize, tint, sortingOrder: 30);
+            if (model == null)
+            {
+                var sr = holder.gameObject.AddComponent<SpriteRenderer>();
+                sr.sprite = ProceduralArt.Ship;
+                sr.sortingOrder = 30;
+                sr.sharedMaterial = ProceduralArt.SpriteMaterial;
+                sr.color = tint;
+                holder.localScale = Vector3.one * (fighter ? 0.5f : 0.75f);
+                fv.flat = true;
+            }
+            fv.model = holder;
+        }
+
+        /// <summary>
+        /// Orientation du marqueur : nez vers son cap (la destination en route, le dernier cap à l'arrêt),
+        /// et il fait des tonneaux en permanence, en tournant autour de son axe nez-queue.
+        /// Un sprite de secours se contente de pointer vers son cap.
+        /// </summary>
+        Quaternion MarkerRotation(FleetVis fv)
+        {
+            var h = fv.heading.sqrMagnitude > 1e-6f ? fv.heading.normalized : Vector2.right;
+            if (fv.flat) return Quaternion.Euler(0, 0, Mathf.Atan2(h.y, h.x) * Mathf.Rad2Deg - 90f);
+            var fwd = new Vector3(h.x, h.y, 0);
+            return Quaternion.LookRotation(fwd, Vector3.back)              // à plat, le dessus face à la caméra
+                 * Quaternion.AngleAxis(-fv.spinPhase, Vector3.forward);   // tonneau autour de l'axe nez-queue (Y du modèle Blender), sens + vers -
         }
 
         Vector3 FleetTargetPosition(FleetData f, out Vector2 facing)
@@ -334,7 +389,7 @@ namespace GalacticTactics.View
                 if (o.id == f.id) idx = count;
                 count++;
             }
-            var offset = new Vector2((idx - (count - 1) * 0.5f) * 0.7f, 0f);
+            var offset = new Vector2((idx - (count - 1) * 0.5f) * MarkerSize * 1.05f, 0f); // les marqueurs qui tournent ne se chevauchent pas
             facing = Vector2.up;
             return new Vector3(f.x + offset.x, f.y + offset.y, 0);
         }
@@ -417,19 +472,19 @@ namespace GalacticTactics.View
             {
                 if (!fleets.TryGetValue(f.id, out var fv)) continue;
                 bool visible = vis == null || vis.IsFleetVisible(f);
-                fv.sprite.gameObject.SetActive(visible);
+                fv.root.SetActive(visible);
                 if (!visible) { fv.placed = false; continue; }
 
                 var target = FleetTargetPosition(f, out var facing);
+                // Cap : vers la destination en route ; à l'arrêt, le vaisseau garde le dernier.
+                if (f.IsMoving && facing.sqrMagnitude > 0.001f)
+                    fv.heading = fv.placed ? Vector2.Lerp(fv.heading, facing.normalized, Time.deltaTime * 5f) : facing.normalized;
                 fv.current = fv.placed ? Vector3.Lerp(fv.current, target, Time.deltaTime * 4f) : target;
+                fv.root.transform.localPosition = fv.current;
+                // Le vaisseau tourne sur lui-même en permanence, à l'arrêt comme en route.
+                fv.spinPhase = (fv.spinPhase + SpinSpeed * Time.deltaTime) % 360f;
+                fv.model.localRotation = MarkerRotation(fv);
                 fv.placed = true;
-                fv.sprite.transform.localPosition = fv.current;
-                if (facing.sqrMagnitude > 0.001f)
-                {
-                    float angle = Mathf.Atan2(facing.y, facing.x) * Mathf.Rad2Deg - 90f;
-                    fv.sprite.transform.localRotation = Quaternion.Slerp(fv.sprite.transform.localRotation,
-                        Quaternion.Euler(0, 0, angle), Time.deltaTime * 6f);
-                }
 
                 var dest = GameRules.Destination(state, f);
                 bool showRoute = dest.HasValue && f.ownerId == state.playerEmpireId;

@@ -10,16 +10,13 @@ using UnityEngine.UI;
 namespace GalacticTactics.UI
 {
     /// <summary>
-    /// Colonie en vue 3D : terrain en relief, bâtiments, routes, cycle jour / nuit (rendu par ColonyView3D),
+    /// Colonie en vue 3D : terrain en relief, bâtiments, routes, toujours de nuit (rendu par ColonyView3D),
     /// avec par-dessus les panneaux de construction et d'information.
     /// Glisser pour se déplacer, pincer (ou molette) pour zoomer, tourner à deux doigts (ou clic droit) pour pivoter,
     /// toucher pour choisir.
     /// </summary>
     public class SurfaceScreen : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerClickHandler, IScrollHandler
     {
-        // Cycle jour / nuit (secondes réelles) : jour, crépuscule, nuit, aube.
-        const float DayEnd = 80f, DuskEnd = 95f, NightEnd = 135f, Cycle = 150f;
-
         GameState s;
         StarData st;
         PlanetSurface map;
@@ -47,10 +44,10 @@ namespace GalacticTactics.UI
         ProductionItem selectedSite;
 
         string objectsSignature, infoSignature;
+        float signatureTimer;
 
-        Text nightLabel;
-        float phase;
-        public float Night { get; private set; }
+        /// <summary>La colonie est toujours vue de nuit : c'est l'éclairage voulu (le jour était trop clair).</summary>
+        public float Night => 1f;
 
         public StarData Star => st;
         public ColonyView3D View3D => view;
@@ -89,9 +86,7 @@ namespace GalacticTactics.UI
             // Retour à la galaxie (à gauche du bouton MENU du HUD).
             var back = UISkin.Button(root, "GALAXIE", Close, fontSize: 30, wings: false);
             UIKit.Place((RectTransform)back.transform, new Vector2(1, 1), new Vector2(-198, -20), new Vector2(210, UIMetrics.MinTouch));
-            var dayNight = UISkin.Button(root, "NUIT", ToggleNight, fontSize: 28, wings: false);
-            UIKit.Place((RectTransform)dayNight.transform, new Vector2(1, 1), new Vector2(-424, -20), new Vector2(170, UIMetrics.MinTouch));
-            nightLabel = dayNight.GetComponentInChildren<Text>();
+            view.Night = 1f; // toujours de nuit
 
             RebuildObjects();
         }
@@ -150,7 +145,7 @@ namespace GalacticTactics.UI
             foreach (var (q, bar, fill) in siteBars)
             {
                 fill.anchorMax = new Vector2(q.Ratio, 1);
-                int size = GameConfig.Buildings[q.building].Size;
+                int size = GameConfig.Buildings[q.building].Tiles;
                 var world = view.FootprintCenter(new Vector2Int(q.tileX, q.tileY), size, 0.55f * size + 0.3f);
                 var sp = view.Cam.WorldToScreenPoint(world);
                 bool visible = sp.z > 0;
@@ -164,9 +159,9 @@ namespace GalacticTactics.UI
         void RefreshSelection()
         {
             if (selectedIndex >= 0)
-                view.ShowSelection(st.buildingTiles[selectedIndex], GameConfig.Buildings[st.buildings[selectedIndex]].Size);
+                view.ShowSelection(st.buildingTiles[selectedIndex], GameConfig.Buildings[st.buildings[selectedIndex]].Tiles);
             else if (selectedSite != null)
-                view.ShowSelection(new Vector2Int(selectedSite.tileX, selectedSite.tileY), GameConfig.Buildings[selectedSite.building].Size);
+                view.ShowSelection(new Vector2Int(selectedSite.tileX, selectedSite.tileY), GameConfig.Buildings[selectedSite.building].Tiles);
             else view.ShowSelection(null, 1);
             RebuildInfo();
         }
@@ -286,7 +281,7 @@ namespace GalacticTactics.UI
                 infoLive.Add(() =>
                 {
                     bool ok = Surface.CanPlace(s, st, placing.Value, ghostAt);
-                    hint.text = ok ? "Touchez la carte pour déplacer, puis validez." : "Impossible ici : il faut un sol libre avec une rue tout autour.";
+                    hint.text = ok ? "Touchez la carte pour déplacer, puis validez." : "Impossible ici : il faut un sol libre et constructible.";
                     hint.color = ok ? UISkin.TextDim : UIKit.Bad;
                 });
                 var row = InfoButtons();
@@ -306,12 +301,13 @@ namespace GalacticTactics.UI
                 var status = InfoLine("", UIKit.Gold);
                 infoLive.Add(() =>
                 {
-                    float left = GameRules.RealSeconds(st, q.total - q.progress);
-                    bool first = st.queue.Count > 0 && st.queue[0] == q;
+                    float left = GameRules.SecondsLeft(st, q);
+                    bool first = GameRules.IsActive(st, q);
                     status.text = first ? $"En construction : {q.Ratio * 100:0} %  •  reste {GameConfig.Duration(left)}" : "En attente dans la file de production";
                 });
                 var row = InfoButtons();
-                UIKit.Size(UISkin.Button(row, "ANNULER LE CHANTIER", () => { GameRules.CancelProduction(s, st, q); selectedSite = null; RebuildObjects(); }, fontSize: 26, wings: false), -1, 330);
+                if (!GameRules.IsColonyCentre(q)) // le centre d'une nouvelle colonie ne s'annule pas
+                    UIKit.Size(UISkin.Button(row, "ANNULER LE CHANTIER", () => { GameRules.CancelProduction(s, st, q); selectedSite = null; RebuildObjects(); }, fontSize: 26, wings: false), -1, 330);
                 UIKit.Size(UISkin.Button(row, "FERMER", ClearSelection, fontSize: 26, wings: false), -1, 190);
                 return;
             }
@@ -377,7 +373,7 @@ namespace GalacticTactics.UI
             var def = GameConfig.Buildings[type];
             ghostAt = Surface.FindSpot(s, st, type) ?? map.Center;
             UpdateGhost();
-            view.Focus(view.FootprintCenter(ghostAt, def.Size));
+            view.Focus(view.FootprintCenter(ghostAt, def.Tiles));
             RebuildInfo();
         }
 
@@ -437,7 +433,7 @@ namespace GalacticTactics.UI
 
             if (placing != null)
             {
-                int size = GameConfig.Buildings[placing.Value].Size;
+                int size = GameConfig.Buildings[placing.Value].Tiles;
                 ghostAt = new Vector2Int(Mathf.FloorToInt(cell.x - (size - 1) * 0.5f), Mathf.FloorToInt(cell.y - (size - 1) * 0.5f));
                 UpdateGhost();
                 return;
@@ -476,36 +472,23 @@ namespace GalacticTactics.UI
             }
             else pinchDistance = 0;
 
-            phase = (phase + Time.unscaledDeltaTime) % Cycle;
-            Night = NightAt(phase);
-            if (Mathf.Abs(view.Night - Night) > 0.005f) view.Night = Night;
-            if (nightLabel != null) nightLabel.text = Night > 0.5f ? "JOUR" : "NUIT";
-
-            if (ObjectsSignature() != objectsSignature) RebuildObjects();
-            if (InfoSignature() != infoSignature) RebuildInfo();
+            // Changements de la colonie : vérifiés 5 fois par seconde, pas à chaque image (moins de travail et de mémoire).
+            if ((signatureTimer -= Time.unscaledDeltaTime) <= 0f)
+            {
+                signatureTimer = 0.2f;
+                if (ObjectsSignature() != objectsSignature) RebuildObjects();
+                if (InfoSignature() != infoSignature) RebuildInfo();
+            }
             UpdateSiteBars();
             foreach (var u in liveUpdates) u();
             foreach (var u in infoLive) u();
         }
 
-        // ---------------- Jour et nuit ----------------
-
-        static float NightAt(float t) =>
-            t < DayEnd ? 0f :
-            t < DuskEnd ? Mathf.SmoothStep(0, 1, (t - DayEnd) / (DuskEnd - DayEnd)) :
-            t < NightEnd ? 1f :
-            Mathf.SmoothStep(1, 0, (t - NightEnd) / (Cycle - NightEnd));
-
-        /// <summary>Bouton jour / nuit : avance le cycle juste avant la nuit (ou le jour).</summary>
-        void ToggleNight() => phase = Night > 0.5f ? Cycle - 3f : DuskEnd - 3f;
-
         // ---------------- Captures automatiques ----------------
 
         public void DebugNight(bool on)
         {
-            phase = on ? (DuskEnd + NightEnd) * 0.5f : 1f;
-            Night = NightAt(phase);
-            view.Night = Night;
+            view.Night = 1f; // la colonie est toujours de nuit
         }
 
         public void DebugSelectBuilding(BuildingType type)
@@ -514,7 +497,7 @@ namespace GalacticTactics.UI
             selectedIndex = st.buildings.IndexOf(type);
             selectedSite = null;
             RefreshSelection();
-            if (selectedIndex >= 0) view.Focus(view.FootprintCenter(st.buildingTiles[selectedIndex], GameConfig.Buildings[type].Size));
+            if (selectedIndex >= 0) view.Focus(view.FootprintCenter(st.buildingTiles[selectedIndex], GameConfig.Buildings[type].Tiles));
         }
 
         public void DebugConfirm() => ConfirmPlacement();

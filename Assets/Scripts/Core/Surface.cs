@@ -218,9 +218,9 @@ namespace GalacticTactics.Core
         {
             var occ = new HashSet<Vector2Int>();
             for (int i = 0; i < st.buildings.Count && i < st.buildingTiles.Count; i++)
-                Mark(occ, st.buildingTiles[i], GameConfig.Buildings[st.buildings[i]].Size);
+                Mark(occ, st.buildingTiles[i], GameConfig.Buildings[st.buildings[i]].Tiles);
             foreach (var q in st.queue)
-                if (q.isBuilding && q.tileX >= 0) Mark(occ, new Vector2Int(q.tileX, q.tileY), GameConfig.Buildings[q.building].Size);
+                if (q.isBuilding && q.tileX >= 0) Mark(occ, new Vector2Int(q.tileX, q.tileY), GameConfig.Buildings[q.building].Tiles);
             return occ;
         }
 
@@ -232,29 +232,29 @@ namespace GalacticTactics.Core
         }
 
         /// <summary>
-        /// Un bâtiment tient à cet endroit : emprise constructible et libre, et une case libre tout autour
-        /// (les bâtiments ne se touchent jamais : la colonie reste aérée).
+        /// Un bâtiment tient à cet endroit : toute son emprise est constructible et libre.
+        /// Les bâtiments peuvent se coller (chacun est posé sur sa dalle, les dalles voisines se rejoignent).
         /// </summary>
         public static bool Fits(PlanetSurface m, HashSet<Vector2Int> occ, Vector2Int at, int size)
         {
             for (int dy = 0; dy < size; dy++)
             for (int dx = 0; dx < size; dx++)
-                if (!m.Buildable(at.x + dx, at.y + dy)) return false;
-            for (int dy = -1; dy <= size; dy++)
-            for (int dx = -1; dx <= size; dx++)
-                if (occ.Contains(new Vector2Int(at.x + dx, at.y + dy))) return false;
+            {
+                var c = new Vector2Int(at.x + dx, at.y + dy);
+                if (!m.Buildable(c.x, c.y) || occ.Contains(c)) return false;
+            }
             return true;
         }
 
         public static bool CanPlace(GameState s, StarData st, BuildingType b, Vector2Int at) =>
-            Fits(Get(s, st), Occupied(st), at, GameConfig.Buildings[b].Size);
+            Fits(Get(s, st), Occupied(st), at, GameConfig.Buildings[b].Tiles);
 
         /// <summary>Meilleur emplacement libre : le plus près du centre de la colonie, de préférence sans forêt à abattre.</summary>
         public static Vector2Int? FindSpot(GameState s, StarData st, BuildingType b)
         {
             var m = Get(s, st);
             var occ = Occupied(st);
-            int size = GameConfig.Buildings[b].Size;
+            int size = GameConfig.Buildings[b].Tiles;
             Vector2 center = m.Center + Vector2.one;
             Vector2Int? best = null;
             float bestD = float.MaxValue;
@@ -289,7 +289,7 @@ namespace GalacticTactics.Core
             for (int i = 0; i < st.buildings.Count && i < st.buildingTiles.Count; i++)
             {
                 var at = st.buildingTiles[i];
-                int size = GameConfig.Buildings[st.buildings[i]].Size;
+                int size = GameConfig.Buildings[st.buildings[i]].Tiles;
                 if (tile.x >= at.x && tile.y >= at.y && tile.x < at.x + size && tile.y < at.y + size) return i;
             }
             return -1;
@@ -301,7 +301,7 @@ namespace GalacticTactics.Core
             foreach (var q in st.queue)
             {
                 if (!q.isBuilding || q.tileX < 0) continue;
-                int size = GameConfig.Buildings[q.building].Size;
+                int size = GameConfig.Buildings[q.building].Tiles;
                 if (tile.x >= q.tileX && tile.y >= q.tileY && tile.x < q.tileX + size && tile.y < q.tileY + size) return q;
             }
             return null;

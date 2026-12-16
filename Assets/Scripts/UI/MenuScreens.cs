@@ -155,13 +155,13 @@ namespace GalacticTactics.UI
                 "• Fabrication : vitesse de construction des bâtiments et des unités.\n" +
                 "• Démographie : vitesse de croissance et nombre maximal d'habitants."),
             ("L'argent",
-                $"Vous démarrez avec {GameConfig.Money(GameConfig.StartingMoney)}.\n\n" +
+                $"Votre argent de départ dépend de la difficulté ({GameConfig.Money(GameConfig.StartingMoney)} en Moyen).\n\n" +
                 "Vos habitants paient des impôts en continu : plus ils sont nombreux, plus vous gagnez. Touchez « i » sur une planète pour régler ses impôts. Vos habitants ont besoin de logement, de nourriture, de santé et de sécurité : construisez les infrastructures, alimentez-les en énergie et donnez-leur des travailleurs. Impôts trop lourds ou besoins manquants font chuter le moral ; sous 20 %, c'est l'émeute et plus aucun impôt n'est perçu.\n\n" +
                 "Votre revenu net par minute est affiché en haut de l'écran."),
             ("Coloniser",
-                "Vous commencez avec un vaisseau colon en orbite autour de votre capitale.\n\n" +
-                "1. Touchez votre capitale : le vaisseau en orbite est sélectionné (touchez encore pour la planète).\n2. Touchez une planète libre, ou n'importe où dans l'espace.\n\n" +
-                "À son arrivée, le vaisseau fonde une colonie. La partie est sauvegardée automatiquement chaque minute."),
+                "Sauf en Cauchemar, vous commencez avec un vaisseau colon, embarqué dans votre flotte de départ. Sinon, construisez-en un au chantier spatial.\n\n" +
+                "1. Touchez une planète libre.\n2. Touchez COLONISER : le vaisseau colon le plus proche quitte sa flotte et part seul vers la planète.\n\n" +
+                "À son arrivée, il fonde une colonie. Une flotte qui transporte un colon ne colonise pas en passant. La partie est sauvegardée automatiquement chaque minute."),
         };
 
         public static GameObject Tutorial(RectTransform root, GameApp app)

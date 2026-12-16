@@ -1,0 +1,23 @@
+# Tests des règles du jeu (dossier Assets/Scripts/Core), sans Unity ni licence :
+# ils tournent à chaque push et sur chaque pull request.
+name: Tests des règles
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+      # Les tests de performance mesurent des millisecondes : sur les machines partagées de GitHub ils
+      # seraient instables, on les lance en local et dans Unity.
+      - name: Tests
+        run: dotnet test Tools/tests --filter "TestCategory!=Performance" --logger "console;verbosity=normal"

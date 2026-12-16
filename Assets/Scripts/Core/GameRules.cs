@@ -11,8 +11,6 @@ namespace GalacticTactics.Core
     /// </summary>
     public static class GameRules
     {
-        public const float AiThinkInterval = 5f;
-
         public static IEnumerable<StarData> Colonies(GameState s, int empireId) =>
             s.stars.Where(st => st.ownerId == empireId);
 
@@ -29,7 +27,14 @@ namespace GalacticTactics.Core
         }
 
         public static double GrossPerMin(GameState s, EmpireData e) =>
-            Colonies(s, e.id).Sum(PlanetIncomePerMin) * RaceCatalog.Get(e.raceId).IncomeMultiplier;
+            Colonies(s, e.id).Sum(PlanetIncomePerMin) * RaceCatalog.Get(e.raceId).IncomeMultiplier * DifficultyIncome(s, e);
+
+        /// <summary>Multiplicateur de revenus de la difficulté : bonus du joueur ou des rivaux.</summary>
+        public static double DifficultyIncome(GameState s, EmpireData e)
+        {
+            var d = DifficultyCatalog.Get(s.difficulty);
+            return e.isPlayer ? d.PlayerIncome : d.AiIncome;
+        }
 
         public static double UpkeepPerMin(GameState s, EmpireData e)
         {
@@ -37,7 +42,7 @@ namespace GalacticTactics.Core
             foreach (var st in Colonies(s, e.id))
             {
                 foreach (var b in st.buildings) u += GameConfig.Buildings[b].UpkeepPerMin;
-                u += st.armored * GameConfig.Units[UnitType.Blinde].UpkeepPerMin;
+                foreach (var t in GroundUnits(st)) u += GameConfig.Units[t].UpkeepPerMin;
             }
             foreach (var f in s.fleets)
                 if (f.ownerId == e.id)
@@ -47,8 +52,83 @@ namespace GalacticTactics.Core
 
         public static double NetPerMin(GameState s, EmpireData e) => GrossPerMin(s, e) - UpkeepPerMin(s, e);
 
-        /// <summary>Durée réelle (secondes de jeu) d'une production sur cette planète, selon sa fabrication.</summary>
-        public static float RealSeconds(StarData st, float baseSeconds) => baseSeconds * 100f / (Mathf.Max(1, st.fabrication) * Research.ProductionMultiplier(st.ownerId));
+        // ---------------- Production ----------------
+        // Bâtiments : payés en entier à la pose, construits en un temps fixe (30 s), tous en même temps.
+        // Unités : prix payé petit à petit pendant la fabrication ; la vitesse est l'argent que la planète peut y
+        // mettre chaque minute. Deux chaînes par planète : vaisseaux (chantiers spatiaux) et blindés (usines).
+
+        public enum Lane { Vaisseaux, Blindes }
+
+        public static Lane LaneOf(UnitType u) => GameConfig.Units[u].IsShip ? Lane.Vaisseaux : Lane.Blindes;
+        public static Lane LaneOf(ProductionItem item) => LaneOf(item.unit);
+
+        /// <summary>
+        /// € par minute que la planète peut consacrer à cette chaîne : fabrication de la planète, nombre de
+        /// chantiers ou d'usines, robotique (+25 %) et la recherche industrielle (x2 à x4).
+        /// </summary>
+        public static double Capacity(StarData st, Lane lane)
+        {
+            double perMin = lane == Lane.Vaisseaux
+                ? GameConfig.ShipyardPerMin * st.CountOf(BuildingType.ChantierSpatial)
+                : GameConfig.TankFactoryPerMin * st.CountOf(BuildingType.UsineBlindes);
+            float research = Research.ProductionMultiplier(st.ownerId) * Research.FactoryMultiplier(st.ownerId);
+            return perMin * Mathf.Max(1, st.fabrication) / 100.0 * research;
+        }
+
+        /// <summary>Durée (secondes de jeu) pour dépenser cette somme sur cette chaîne de la planète.</summary>
+        public static float BuildSeconds(StarData st, double euros, Lane lane)
+        {
+            double cap = Capacity(st, lane);
+            return cap <= 0 ? float.PositiveInfinity : (float)(euros / cap * 60.0);
+        }
+
+        public static float SecondsLeft(StarData st, ProductionItem item) =>
+            item.isBuilding ? item.total - item.progress : BuildSeconds(st, item.total - item.progress, LaneOf(item));
+
+        /// <summary>Centre d'une nouvelle colonie : 10 minutes, gratuit.</summary>
+        public static bool IsColonyCentre(ProductionItem item) => item.isBuilding && item.building == BuildingType.CentreColonie;
+
+        /// <summary>Vrai pour une commande qui avance : tous les bâtiments en même temps, la première unité de sa chaîne.</summary>
+        public static bool IsActive(StarData st, ProductionItem item) =>
+            item.isBuilding || st.queue.FirstOrDefault(q => !q.isBuilding && LaneOf(q) == LaneOf(item)) == item;
+
+        // ---------------- Garnison (blindés au sol) ----------------
+
+        /// <summary>Blindés en garnison, modèle par modèle (les anciens blindés sans modèle sont des blindés légers).</summary>
+        public static IEnumerable<UnitType> GroundUnits(StarData st)
+        {
+            int listed = 0;
+            if (st.garrison != null)
+                foreach (var t in st.garrison) { if (listed >= st.armored) yield break; listed++; yield return t; }
+            for (int i = listed; i < st.armored; i++) yield return UnitType.Blinde;
+        }
+
+        public static void AddGround(StarData st, UnitType t)
+        {
+            st.garrison ??= new List<UnitType>();
+            while (st.garrison.Count < st.armored) st.garrison.Add(UnitType.Blinde); // complète les anciens blindés
+            st.garrison.Add(t);
+            st.armored++;
+        }
+
+        public static void ClearGround(StarData st)
+        {
+            st.armored = 0;
+            st.garrison?.Clear();
+        }
+
+        /// <summary>Garnison lisible : « 2 chars lourds, 3 blindés légers ».</summary>
+        public static string GroundComposition(StarData st)
+        {
+            var parts = new List<string>();
+            foreach (var g in GroundUnits(st).GroupBy(t => t))
+            {
+                var name = GameConfig.Units[g.Key].Name.ToLowerInvariant();
+                int n = g.Count();
+                parts.Add(n > 1 ? $"{n} {name.Replace(" ", "s ")}s" : $"1 {name}");
+            }
+            return parts.Count > 0 ? string.Join(", ", parts) : "aucun blindé";
+        }
 
         // ---------------- Production ----------------
 
@@ -59,9 +139,10 @@ namespace GalacticTactics.Core
             var def = GameConfig.Buildings[b];
             if (!def.Buildable) { reason = "Ne se construit pas"; return false; }
             if (!Research.IsUnlocked(e, b)) { reason = "Recherche : " + Research.TechFor(b).Name; return false; }
+            if (star.queue.Exists(IsColonyCentre)) { reason = "Centre de colonie en construction"; return false; }
             if (def.Unique && star.Has(b)) { reason = "Déjà construit"; return false; }
             if (def.Unique && star.IsQueued(b)) { reason = "En construction"; return false; }
-            if (e.money < GameConfig.Buildings[b].Cost) { reason = "Fonds insuffisants"; return false; }
+            if (e.money < def.Cost) { reason = "Fonds insuffisants"; return false; } // payé en entier à la pose
             if (Surface.FindSpot(s, star, b) == null) { reason = "Plus de place"; return false; }
             reason = null;
             return true;
@@ -74,8 +155,10 @@ namespace GalacticTactics.Core
             var spot = at ?? Surface.FindSpot(s, star, b);
             if (spot == null || !Surface.CanPlace(s, star, b, spot.Value)) return false;
             var def = GameConfig.Buildings[b];
+            // Payé tout de suite ; total et progress sont en secondes pour un bâtiment.
             s.Empire(star.ownerId).money -= def.Cost;
-            star.queue.Add(new ProductionItem { isBuilding = true, building = b, total = def.BuildSeconds, tileX = spot.Value.x, tileY = spot.Value.y });
+            star.queue.Add(new ProductionItem { isBuilding = true, building = b, total = GameConfig.BuildingSeconds, paid = def.Cost,
+                                                tileX = spot.Value.x, tileY = spot.Value.y });
             return true;
         }
 
@@ -96,12 +179,12 @@ namespace GalacticTactics.Core
             return true;
         }
 
-        /// <summary>Annule un chantier : le prix est remboursé.</summary>
+        /// <summary>Annule une commande : l'argent déjà dépensé est remboursé.</summary>
         public static bool CancelProduction(GameState s, StarData star, ProductionItem item)
         {
-            if (!star.queue.Remove(item)) return false;
+            if (IsColonyCentre(item) || !star.queue.Remove(item)) return false; // le centre de colonie ne s'annule pas
             var e = s.Empire(star.ownerId);
-            if (e != null) e.money += item.isBuilding ? GameConfig.Buildings[item.building].Cost : GameConfig.Units[item.unit].Cost;
+            if (e != null) e.money += item.isBuilding ? item.paid : item.progress; // bâtiment : prix payé ; unité : ce qui a été dépensé
             return true;
         }
 
@@ -116,7 +199,7 @@ namespace GalacticTactics.Core
                 reason = "Nécessite : " + GameConfig.Buildings[def.RequiredBuilding].Name;
                 return false;
             }
-            if (e.money < def.Cost) { reason = "Fonds insuffisants"; return false; }
+            if (e.money <= 0) { reason = "Fonds insuffisants"; return false; } // le prix est payé pendant la fabrication
             reason = null;
             return true;
         }
@@ -124,9 +207,9 @@ namespace GalacticTactics.Core
         public static bool Recruit(GameState s, StarData star, UnitType u)
         {
             if (!CanRecruit(s, star, u, out _)) return false;
-            var def = GameConfig.Units[u];
-            s.Empire(star.ownerId).money -= def.Cost;
-            star.queue.Add(new ProductionItem { isBuilding = false, unit = u, total = def.BuildSeconds });
+            var e = s.Empire(star.ownerId);
+            long cost = Equipment.UnitCost(e, u); // prix du modèle avec son équipement, payé pendant la fabrication
+            star.queue.Add(new ProductionItem { isBuilding = false, unit = u, total = cost, paid = cost });
             return true;
         }
 
@@ -197,27 +280,90 @@ namespace GalacticTactics.Core
             foreach (var t in f.Ships)
             {
                 var d = GameConfig.Units[t];
-                if (d.IsFighter) small = Mathf.Min(small, d.SpeedClass);
-                else main = Mathf.Min(main, d.SpeedClass);
+                int sp = Equipment.SpeedClass(f.ownerId, t); // propulseur auxiliaire compris
+                if (d.IsFighter) small = Mathf.Min(small, sp);
+                else main = Mathf.Min(main, sp);
             }
             return main != int.MaxValue ? main : small != int.MaxValue ? small : 6;
         }
 
         /// <summary>Unités de carte par seconde, recherches comprises.</summary>
-        public static float FleetSpeed(FleetData f) => SpeedClass(f) * 0.1f * Research.SpeedMultiplier(f.ownerId);
+        public static float FleetSpeed(FleetData f) =>
+            SpeedClass(f) * 0.1f * GameConfig.FleetSpeedScale * Research.SpeedMultiplier(f.ownerId);
 
-        /// <summary>Vaisseau le plus important de la flotte (le plus solide).</summary>
+        /// <summary>Vaisseau le plus important de la flotte (le plus solide) ; un vaisseau colon ne mène jamais une flotte de guerre.</summary>
         public static UnitType Lead(FleetData f)
         {
-            UnitType best = f.type;
+            UnitType best = UnitType.VaisseauColon;
             int hull = -1;
             foreach (var t in f.Ships)
-                if (GameConfig.Units[t].Hull > hull) { hull = GameConfig.Units[t].Hull; best = t; }
+                if (t != UnitType.VaisseauColon && GameConfig.Units[t].Hull > hull) { hull = GameConfig.Units[t].Hull; best = t; }
             return best;
         }
 
-        public static string FleetName(FleetData f) =>
-            f.Count == 1 ? GameConfig.Units[f.type].Name : $"Flotte ({GameConfig.Units[Lead(f)].Name.ToLowerInvariant()} + {f.Count - 1})";
+        /// <summary>Vrai pour un vaisseau colon qui voyage seul (lui seul fonde une colonie en arrivant).</summary>
+        public static bool IsLoneColonist(FleetData f) => f.type == UnitType.VaisseauColon && f.Count == 1;
+
+        /// <summary>Vaisseau colon de cet empire déjà en route vers cette planète (null sinon).</summary>
+        public static FleetData ColonistHeadingTo(GameState s, int ownerId, StarData target) =>
+            s.fleets.FirstOrDefault(f => f.ownerId == ownerId && IsLoneColonist(f) && f.targetStarId == target.id);
+
+        /// <summary>
+        /// Vaisseau colon disponible le plus proche de la cible : seul et sans mission, ou dans une flotte de guerre
+        /// (même en vol). Les colons seuls déjà envoyés vers une autre planète ne sont pas réquisitionnés.
+        /// </summary>
+        public static FleetData FindColonist(GameState s, int ownerId, StarData target) =>
+            s.fleets.Where(f => f.ownerId == ownerId && f.Ships.Contains(UnitType.VaisseauColon)
+                                && !(IsLoneColonist(f) && f.IsMoving))
+                    .OrderBy(f => (f.Position - target.Position).sqrMagnitude)
+                    .FirstOrDefault();
+
+        /// <summary>
+        /// Envoie un vaisseau colon de la flotte vers la planète : il quitte la flotte (qui garde ses ordres)
+        /// et part seul. Renvoie le vaisseau colon envoyé.
+        /// </summary>
+        public static FleetData SendColonist(GameState s, FleetData from, StarData target, List<string> events = null)
+        {
+            var colon = from;
+            if (!IsLoneColonist(from))
+            {
+                from.ships.Remove(UnitType.VaisseauColon);
+                from.type = Lead(from);
+                colon = new FleetData
+                {
+                    id = s.nextFleetId++, ownerId = from.ownerId, type = UnitType.VaisseauColon,
+                    ships = new List<UnitType> { UnitType.VaisseauColon },
+                    Position = from.Position, starId = from.starId,
+                };
+                s.fleets.Add(colon);
+            }
+            // Déjà en orbite de la planète : on colonise tout de suite (aucun trajet, donc aucune arrivée).
+            if (colon.starId == target.id && !colon.IsMoving) OnArrival(s, colon, target, events ?? new List<string>());
+            else OrderMove(colon, target);
+            return colon;
+        }
+
+        /// <summary>
+        /// Nom court : le vaisseau s'il est seul, sinon le contenu de la flotte,
+        /// « Flotte (2V 3C 1B) » (V = vaisseaux, C = chasseurs, B = blindés).
+        /// </summary>
+        public static string FleetName(FleetData f)
+        {
+            if (f.Count == 1) return GameConfig.Units[f.type].Name;
+            int v = 0, c = 0, b = 0;
+            foreach (var t in f.Ships)
+            {
+                var d = GameConfig.Units[t];
+                if (!d.IsShip) b++;
+                else if (d.IsFighter) c++;
+                else v++;
+            }
+            var parts = new List<string>();
+            if (v > 0) parts.Add(v + "V");
+            if (c > 0) parts.Add(c + "C");
+            if (b > 0) parts.Add(b + "B");
+            return $"Flotte ({string.Join(" ", parts)})";
+        }
 
         /// <summary>Composition lisible : « 1 destroyer, 3 chasseurs ».</summary>
         public static string Composition(FleetData f)
@@ -243,7 +389,7 @@ namespace GalacticTactics.Core
                 if (e.isPlayer) continue;
                 e.aiTimer -= dt;
                 if (e.aiTimer > 0) continue;
-                e.aiTimer = AiThinkInterval;
+                e.aiTimer = DifficultyCatalog.Get(s.difficulty).AiThinkSeconds;
                 AiController.Play(s, e);
             }
 
@@ -262,15 +408,32 @@ namespace GalacticTactics.Core
                 if (e.isPlayer) events.Add($"{next.Name} opérationnel : portée {next.Range:0} sur toutes vos planètes.");
             }
 
-            // Production : seul le premier élément de chaque file avance.
+            // Production : sur chaque planète, la première commande de chaque chaîne (bâtiments, vaisseaux,
+            // blindés) avance en dépensant l'argent de l'empire au rythme de la capacité. Sans argent, elle attend.
             foreach (var st in s.stars)
             {
                 if (!st.IsOwned || st.queue.Count == 0) continue;
-                var item = st.queue[0];
-                item.progress += dt * st.fabrication / 100f * Research.ProductionMultiplier(st.ownerId);
-                if (item.progress < item.total) continue;
-                st.queue.RemoveAt(0);
-                Complete(s, st, item, events, st.ownerId == player.id);
+                var e = s.Empire(st.ownerId);
+                var active = st.queue.Where(q => q.isBuilding).ToList(); // tous les bâtiments en même temps
+                var ship = st.queue.FirstOrDefault(q => !q.isBuilding && LaneOf(q) == Lane.Vaisseaux);
+                var tank = st.queue.FirstOrDefault(q => !q.isBuilding && LaneOf(q) == Lane.Blindes);
+                if (ship != null) active.Add(ship);
+                if (tank != null) active.Add(tank);
+                foreach (var item in active)
+                {
+                    if (item.isBuilding) item.progress += dt; // bâtiment déjà payé : temps fixe
+                    else
+                    {
+                        if (e == null || e.money <= 0) continue;
+                        double spend = Math.Min(Capacity(st, LaneOf(item)) / 60.0 * dt, item.total - item.progress);
+                        if (spend <= 0 && item.progress < item.total) continue; // pas de chantier ou d'usine
+                        item.progress += (float)spend;
+                        e.money -= spend;
+                    }
+                    if (item.progress < item.total - 0.01f) continue;
+                    st.queue.Remove(item);
+                    Complete(s, st, item, events, st.ownerId == player.id);
+                }
             }
 
             // Habitants et moral.
@@ -314,16 +477,23 @@ namespace GalacticTactics.Core
             {
                 Vector2Int? at = item.tileX >= 0 ? new Vector2Int(item.tileX, item.tileY) : null;
                 Surface.AddBuilding(s, st, item.building, at);
+                if (item.building == BuildingType.CentreColonie)
+                {
+                    Population.Settle(st, Population.Colonists);
+                    if (mine) events.Add($"Centre de colonie terminé sur {st.name} : les colons s'installent.");
+                }
             }
-            else if (item.unit == UnitType.Blinde)
+            else if (!GameConfig.Units[item.unit].IsShip)
             {
-                st.armored++;
+                AddGround(st, item.unit); // blindé : rejoint la garnison
             }
             else
             {
-                // Un vaisseau de guerre rejoint la flotte qui stationne déjà au chantier ; le vaisseau colon reste seul.
-                var fleet = item.unit == UnitType.VaisseauColon ? null : s.fleets.FirstOrDefault(f =>
-                    f.ownerId == st.ownerId && f.starId == st.id && !f.IsMoving && f.type != UnitType.VaisseauColon);
+                // Le nouveau vaisseau rejoint la flotte de guerre qui stationne déjà au chantier.
+                // Vaisseau colon : il la rejoint aussi chez le joueur (bouton COLONISER pour l'envoyer) ; l'IA garde ses colons seuls.
+                bool joins = item.unit != UnitType.VaisseauColon || mine;
+                var fleet = !joins ? null : s.fleets.FirstOrDefault(f =>
+                    f.ownerId == st.ownerId && f.starId == st.id && !f.IsMoving && !IsLoneColonist(f));
                 if (fleet != null)
                 {
                     fleet.ships ??= new List<UnitType>();
@@ -346,7 +516,7 @@ namespace GalacticTactics.Core
         static void OnArrival(GameState s, FleetData f, StarData star, List<string> events)
         {
             bool mine = f.ownerId == s.playerEmpireId;
-            if (f.type != UnitType.VaisseauColon) return;
+            if (!IsLoneColonist(f)) return; // une flotte de guerre (même avec un colon à bord) ne colonise pas
 
             if (!star.IsOwned)
             {
@@ -354,9 +524,14 @@ namespace GalacticTactics.Core
                 star.buildings.Clear();
                 star.buildingTiles.Clear();
                 star.queue.Clear();
-                star.armored = 0;
-                Population.Settle(star, Population.Colonists);
-                Surface.AddBuilding(s, star, BuildingType.CentreColonie);
+                ClearGround(star);
+                star.population = 0; // les colons s'installent quand le centre de colonie est terminé
+                var spot = Surface.FindSpot(s, star, BuildingType.CentreColonie);
+                star.queue.Add(new ProductionItem
+                {
+                    isBuilding = true, building = BuildingType.CentreColonie, total = GameConfig.ColonyCentreSeconds,
+                    tileX = spot?.x ?? -1, tileY = spot?.y ?? -1,
+                });
                 s.fleets.Remove(f);
                 if (mine) events.Add($"Nouvelle colonie fondée sur {star.name} !");
                 else if (s.knownStars.Contains(star.id)) events.Add($"Les {s.Empire(f.ownerId).name} ont colonisé {star.name}.");

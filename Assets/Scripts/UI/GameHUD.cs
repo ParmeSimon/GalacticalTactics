@@ -25,6 +25,7 @@ namespace GalacticTactics.UI
         Button idleButton, radarButton, researchButton;
         GameObject researchModal;
         GameObject radarModal;
+        GameObject fleetModal;
         RectTransform radarList;
         string radarSignature;
         RectTransform radarFill;
@@ -47,7 +48,10 @@ namespace GalacticTactics.UI
         SurfaceScreen surface;
         public SurfaceScreen SurfaceView => surface;
 
-        enum PanelPage { Accueil, Production, Information }
+        enum PanelPage { Accueil, Production, Information, Vaisseaux, Blindes, Equipement }
+        UnitType designUnit; // modèle affiché sur la page Équipement
+        readonly Dictionary<UnitType, int> unitQty = new(); // quantité choisie par type d'unité (gardée pendant la partie)
+        const int MaxUnitQty = 20;
         StarData selected;
         PanelPage page = PanelPage.Accueil;
         FleetData ordering; // vaisseau en attente d'une destination
@@ -128,18 +132,22 @@ namespace GalacticTactics.UI
             var menuButton = UISkin.Button(root, "MENU", OpenMenu, fontSize: 30, wings: false);
             UIKit.Place((RectTransform)menuButton.transform, new Vector2(1, 1), new Vector2(-16, -20), new Vector2(170, UIMetrics.MinTouch));
 
-            // Bas droite : radar et vaisseaux inactifs.
+            // Bas droite : recherche (plus tard : diplomatie avec les autres races).
+            // Les boutons RADAR et INACTIFS sont gardés mais masqués pour l'instant.
             var tools = UIKit.NewRect(root, "Tools");
             toolsBar = tools.gameObject;
             UIKit.Place(tools, new Vector2(1, 0), new Vector2(-16, 16), new Vector2(690, UIMetrics.MinTouch));
             var th = UIKit.HLayout(tools, 16);
             th.childForceExpandWidth = false;
+            th.childAlignment = TextAnchor.MiddleRight;
             researchButton = UISkin.Button(tools, "", OpenResearch, fontSize: 28, wings: false);
             UIKit.Size(researchButton, -1, 250);
             radarButton = UISkin.Button(tools, "", OpenRadar, fontSize: 28, wings: false);
             UIKit.Size(radarButton, -1, 190);
+            radarButton.gameObject.SetActive(false);
             idleButton = UISkin.Button(tools, "", NextIdleShip, fontSize: 28, wings: false);
             UIKit.Size(idleButton, -1, 218);
+            idleButton.gameObject.SetActive(false);
             // Panneau de planète (droite)
             var sp2 = UISkin.Panel(root, "PlanetPanel");
             starPanel = sp2.rectTransform;
@@ -171,10 +179,12 @@ namespace GalacticTactics.UI
 
             // Bandeau de choix de destination
             var bn = UIKit.Panel(root, new Color(0.15f, 0.22f, 0.45f, 0.95f), "Banner");
-            UIKit.Place(bn.rectTransform, new Vector2(0.5f, 1), new Vector2(-150, -136), new Vector2(820, 120));
+            UIKit.Place(bn.rectTransform, new Vector2(0.5f, 1), new Vector2(-110, -136), new Vector2(1000, 120));
             UIKit.HLayout(bn, 16, 12);
             bannerText = UISkin.Text(bn.transform, "", 30, UISkin.TextSteel, UISkin.FontBold);
             UIKit.Size(bannerText, -1, -1, 1);
+            // Composition de la flotte sélectionnée, avec les modèles 3D des vaisseaux.
+            UIKit.Size(UISkin.Button(bn.transform, "FLOTTE", OpenFleet, primary: true, fontSize: 30, wings: false), -1, 190);
             UIKit.Size(UISkin.Button(bn.transform, "ANNULER", CancelOrder, fontSize: 30, wings: false), -1, 210);
             banner = bn.gameObject;
             banner.SetActive(false);
@@ -216,8 +226,8 @@ namespace GalacticTactics.UI
             foreach (var (item, star, fill, time) in progressBars)
             {
                 fill.anchorMax = new Vector2(item.Ratio, 1);
-                float left = GameRules.RealSeconds(star, item.total - item.progress);
-                time.text = GameConfig.Duration(left);
+                float left = GameRules.SecondsLeft(star, item);
+                time.text = Player.money <= 0 && !item.isBuilding ? "sans fonds" : float.IsInfinity(left) ? "pas d'usine" : GameConfig.Duration(left);
             }
 
             // Le panneau n'est reconstruit que si son contenu change (pas à chaque image).
@@ -232,7 +242,8 @@ namespace GalacticTactics.UI
             if (ordering != null && !s.fleets.Contains(ordering)) SelectFleet(null); // vaisseau disparu (colonie fondée)
             UpdatePlanetMenu();
 
-            if (eventsPanel.activeSelf && (eventsTimer -= Time.unscaledDeltaTime) <= 0) eventsPanel.SetActive(false);
+            if (ordering != null) ShowFleetInfo(ordering); // fiche de la flotte sélectionnée : trajet mis à jour
+            else if (eventsPanel.activeSelf && (eventsTimer -= Time.unscaledDeltaTime) <= 0) eventsPanel.SetActive(false);
         }
 
         float shownSpeed = -1f;
@@ -266,6 +277,8 @@ namespace GalacticTactics.UI
                 foreach (var b in GameConfig.Buildings.Keys) sb.Append(GameRules.CanBuild(s, st, b, out _) ? '1' : '0');
                 foreach (var u in GameConfig.Units.Keys) sb.Append(GameRules.CanRecruit(s, st, u, out _) ? '1' : '0');
             }
+            else if (st.ownerId < 0)
+                sb.Append(GameRules.FindColonist(s, Player.id, st) != null ? 'c' : '-'); // bouton COLONISER actif ou non
             sb.Append('|');
             foreach (var f in s.fleets)
             {
@@ -313,6 +326,7 @@ namespace GalacticTactics.UI
 
             if (!mine)
             {
+                if (owner == null) ColonizeButton(st);
                 // Planète libre ou adverse : seulement les informations.
                 InformationPage(st, false);
                 OrbitAndIncoming(st);
@@ -327,18 +341,26 @@ namespace GalacticTactics.UI
                 case PanelPage.Production:
                     PageTitle("PRODUCTION");
                     OrbitAndIncoming(st);
-                    if (st.queue.Count > 0)
+                    // Seulement les unités : les bâtiments se choisissent et se placent à la main sur la planète.
+                    var units = st.queue.Where(q => !q.isBuilding).ToList();
+                    if (units.Count > 0)
                     {
                         Section("EN PRODUCTION");
-                        foreach (var q in st.queue) QueueRow(st, q, q == st.queue[0]);
+                        foreach (var q in units) QueueRow(st, q, GameRules.IsActive(st, q));
                     }
-                    Section("INFRASTRUCTURES");
-                    Line("Placés automatiquement. Pour choisir l'emplacement, allez sur la planète.", UIMetrics.TextMin, UISkin.TextDim);
-                    foreach (var def in GameConfig.Buildings.Values) if (def.Infrastructure && def.Buildable) BuildingRow(st, def);
-                    Section("ÉCONOMIE ET DÉFENSE");
-                    foreach (var def in GameConfig.Buildings.Values) if (!def.Infrastructure && def.Buildable) BuildingRow(st, def);
                     Section("UNITÉS");
-                    foreach (var def in GameConfig.Units.Values) UnitRow(st, def);
+                    var unitsRow = UIKit.Row(starContent, UIMetrics.MinTouch + 30, UIMetrics.TouchGap);
+                    UIKit.Size(UISkin.Button(unitsRow, "VAISSEAUX", () => SetPage(PanelPage.Vaisseaux), primary: true, fontSize: 30, wings: false), -1, -1, 1);
+                    UIKit.Size(UISkin.Button(unitsRow, "BLINDÉS", () => SetPage(PanelPage.Blindes), primary: true, fontSize: 30, wings: false), -1, -1, 1);
+                    break;
+
+                case PanelPage.Vaisseaux:
+                case PanelPage.Blindes:
+                    UnitsPage(st, page == PanelPage.Vaisseaux);
+                    break;
+
+                case PanelPage.Equipement:
+                    DesignPage(st, designUnit);
                     break;
 
                 case PanelPage.Information:
@@ -396,11 +418,96 @@ namespace GalacticTactics.UI
         }
 
         /// <summary>Titre de sous-page avec retour à l'accueil de la planète.</summary>
-        void PageTitle(string title)
+        void PageTitle(string title, PanelPage back = PanelPage.Accueil)
         {
             var row = UIKit.Row(starContent, UIMetrics.MinTouch);
             UIKit.Size(UISkin.Text(row, title, 32, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle), -1, -1, 1);
-            UIKit.Size(UISkin.Button(row, "RETOUR", () => SetPage(PanelPage.Accueil), fontSize: 28, wings: false), -1, 180);
+            UIKit.Size(UISkin.Button(row, "RETOUR", () => SetPage(back), fontSize: 28, wings: false), -1, 180);
+        }
+
+        /// <summary>
+        /// Vaisseaux ou blindés : uniquement les unités déjà découvertes par la recherche,
+        /// avec une quantité à choisir avant de lancer la construction.
+        /// </summary>
+        void UnitsPage(StarData st, bool ships)
+        {
+            PageTitle(ships ? "VAISSEAUX" : "BLINDÉS", PanelPage.Production);
+            if (ships) OrbitAndIncoming(st);
+            else Line($"Garnison : {GameRules.GroundComposition(st)}.", 26, UISkin.TextSteel);
+
+            var units = GameConfig.Units.Values.Where(d => d.IsShip == ships && Research.IsUnlocked(Player, d.Type)).ToList();
+            if (units.Count == 0)
+            {
+                Line(ships ? "Aucun vaisseau découvert : lancez une recherche." : "Aucun blindé découvert : lancez une recherche.",
+                    26, UISkin.TextDim);
+                return;
+            }
+            var yard = units[0].RequiredBuilding;
+            if (!st.Has(yard))
+                Line($"Nécessite : {GameConfig.Buildings[yard].Name} sur cette planète.", 26, UIKit.Bad);
+
+            var queued = st.queue.Where(q => !q.isBuilding && GameConfig.Units[q.unit].IsShip == ships).ToList();
+            if (queued.Count > 0)
+            {
+                Section("EN PRODUCTION");
+                foreach (var q in queued) QueueRow(st, q, GameRules.IsActive(st, q));
+            }
+            Section(ships ? "VAISSEAUX DÉCOUVERTS" : "BLINDÉS DÉCOUVERTS");
+            foreach (var def in units) UnitOrderRow(st, def);
+        }
+
+        /// <summary>Unité : caractéristiques, puis [-] quantité [+] et CONSTRUIRE (prix total).</summary>
+        void UnitOrderRow(StarData st, UnitDef def)
+        {
+            long unitCost = Equipment.UnitCost(Player, def.Type);
+            string sub = def.Type != UnitType.VaisseauColon
+                ? $"{UnitStats(def.Type)} • {Seconds(st, unitCost, GameRules.LaneOf(def.Type))} • {GameConfig.Money(unitCost)}"
+                : $"{def.Description}  •  {Seconds(st, unitCost, GameRules.LaneOf(def.Type))} • {GameConfig.Money(unitCost)}";
+            var head = ItemRow(def.Name, sub, UISkin.TextDim, def.Icon != null ? "vaisseau_" + def.Icon : null);
+            if (def.MissileSlots + def.ShieldSlots + def.ModuleSlots > 0)
+                UIKit.Size(UISkin.Button(head, "ÉQUIPER", () => { designUnit = def.Type; SetPage(PanelPage.Equipement); }, fontSize: 24, wings: false), -1, 150);
+
+            if (!unitQty.TryGetValue(def.Type, out int qty)) qty = 1;
+            var row = UIKit.Row(starContent, UIMetrics.MinTouch, 10);
+            Text qtyText = null;
+            Button build = null;
+
+            void Refresh()
+            {
+                int n = unitQty.TryGetValue(def.Type, out int v) ? v : 1;
+                qtyText.text = n.ToString();
+                long total = Equipment.UnitCost(Player, def.Type) * n;
+                build.GetComponentInChildren<Text>().text = $"CONSTRUIRE  {GameConfig.Money(total)}";
+                build.interactable = GameRules.CanRecruit(s, st, def.Type, out _); // payé au fil de la fabrication
+            }
+
+            void Change(int delta)
+            {
+                int n = unitQty.TryGetValue(def.Type, out int v) ? v : 1;
+                unitQty[def.Type] = Mathf.Clamp(n + delta, 1, MaxUnitQty);
+                Refresh();
+            }
+
+            UIKit.Size(UISkin.Button(row, "-", () => Change(-1), fontSize: 34, wings: false), -1, UIMetrics.MinTouch);
+            qtyText = UISkin.Text(row, qty.ToString(), 32, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Size(qtyText, -1, 60);
+            UIKit.Size(UISkin.Button(row, "+", () => Change(+1), fontSize: 34, wings: false), -1, UIMetrics.MinTouch);
+            build = UISkin.Button(row, "", () =>
+            {
+                int n = unitQty.TryGetValue(def.Type, out int v) ? v : 1;
+                int done = 0;
+                for (int k = 0; k < n; k++)
+                    if (GameRules.Recruit(s, st, def.Type)) done++;
+                    else break;
+                if (done > 0)
+                {
+                    ShowEvents(new List<string> { $"{st.name} : {done} {def.Name.ToLowerInvariant()}{(done > 1 ? "s" : "")} en production." });
+                    RebuildStarPanel();
+                }
+            }, primary: true, fontSize: 24, wings: false);
+            UIKit.Size(build, -1, -1, 1);
+            Refresh();
+            liveUpdates.Add(Refresh); // le bouton s'active dès que l'argent suffit
         }
 
         void InformationPage(StarData st, bool mine)
@@ -416,7 +523,8 @@ namespace GalacticTactics.UI
             if (!mine) return;
 
             Line($"Production {st.fabrication} %   •   Capacité {GameConfig.People(Population.Capacity(st))} habitants", UIMetrics.TextMin, UISkin.TextDim);
-            Line($"Garnison : {st.armored} blindé(s)   •   {GameRules.CurrentRadar(Player).Name} : portée {GameRules.CurrentRadar(Player).Range:0}", UIMetrics.TextMin, UISkin.TextSteel);
+            Line($"Production par minute : vaisseaux {PerMin(st, GameRules.Lane.Vaisseaux)}   •   blindés {PerMin(st, GameRules.Lane.Blindes)}", UIMetrics.TextMin, UISkin.TextDim);
+            Line($"Garnison : {GameRules.GroundComposition(st)}   •   {GameRules.CurrentRadar(Player).Name} : portée {GameRules.CurrentRadar(Player).Range:0}", UIMetrics.TextMin, UISkin.TextSteel);
 
             Section("BÂTIMENTS");
             if (st.buildings.Count == 0) Line("Aucun bâtiment.", UIMetrics.TextMin, UISkin.TextDim);
@@ -537,6 +645,41 @@ namespace GalacticTactics.UI
             UIKit.Size(sub, 28);
             return (value, sub);
         }
+        /// <summary>
+        /// Planète libre : COLONISER envoie le vaisseau colon disponible le plus proche ;
+        /// s'il voyage dans une flotte de guerre, il la quitte et part seul.
+        /// </summary>
+        void ColonizeButton(StarData st)
+        {
+            var enRoute = GameRules.ColonistHeadingTo(s, Player.id, st);
+            if (enRoute != null)
+            {
+                Line($"Vaisseau colon en route : arrivée dans {GameConfig.Duration(GameRules.TravelSeconds(enRoute, st))}.", 26, UIKit.Accent);
+                return;
+            }
+            var from = GameRules.FindColonist(s, Player.id, st);
+            var btn = UISkin.Button(starContent, "COLONISER", () =>
+            {
+                var source = GameRules.FindColonist(s, Player.id, st);
+                if (source == null) return;
+                bool detached = !GameRules.IsLoneColonist(source);
+                var founded = new List<string>();
+                var colon = GameRules.SendColonist(s, source, st, founded);
+                if (founded.Count > 0) { ShowEvents(founded); RebuildStarPanel(); return; } // déjà en orbite : colonie fondée
+                string eta = GameConfig.Duration(GameRules.TravelSeconds(colon, st));
+                ShowEvents(new List<string>
+                {
+                    detached ? $"Le vaisseau colon quitte sa flotte et part vers {st.name} : arrivée dans {eta}."
+                             : $"Vaisseau colon en route vers {st.name} : arrivée dans {eta}.",
+                });
+                RebuildStarPanel();
+            }, primary: true, fontSize: 34);
+            UIKit.Size(btn, UIMetrics.MinTouch + 20);
+            btn.interactable = from != null;
+            if (from == null)
+                Line("Aucun vaisseau colon disponible : construisez-en un au chantier spatial.", UIMetrics.TextMin, UISkin.TextDim);
+        }
+
         void OrbitAndIncoming(StarData st)
         {
             var orbiting = s.fleets.Where(f => f.ownerId == Player.id && f.starId == st.id && !f.IsMoving).ToList();
@@ -638,48 +781,74 @@ namespace GalacticTactics.UI
             progressBars.Add((q, st, fill, time));
         }
 
-        string Seconds(StarData st, float baseSeconds) => GameConfig.Duration(GameRules.RealSeconds(st, baseSeconds));
-
-        void BuildingRow(StarData st, BuildingDef def)
+        static string PerMin(StarData st, GameRules.Lane lane)
         {
-            int owned = st.CountOf(def.Type), queued = st.QueuedCount(def.Type);
-            string count = def.Unique ? "" : owned + queued > 0 ? $"  •  {owned} construit(s){(queued > 0 ? $", {queued} en file" : "")}" : "";
-            var row = ItemRow(def.Name, $"{def.Description}  •  {Seconds(st, def.BuildSeconds)}{count}", UISkin.TextDim);
-            if (def.Unique && st.Has(def.Type)) { UIKit.Size(UISkin.Text(row, "CONSTRUIT", 26, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190); return; }
-            if (def.Unique && st.IsQueued(def.Type)) { UIKit.Size(UISkin.Text(row, "EN FILE", 26, UIKit.Accent, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190); return; }
-
-            bool can = GameRules.CanBuild(s, st, def.Type, out var reason);
-            if (reason != null && reason.StartsWith("Recherche"))
-            {
-                UIKit.Size(UISkin.Text(row, reason, UIMetrics.TextMin, UIKit.Bad, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190);
-                return;
-            }
-            var b = UISkin.Button(row, GameConfig.Money(def.Cost), () => { if (GameRules.Build(s, st, def.Type)) RebuildStarPanel(); },
-                fontSize: 26, wings: false);
-            b.interactable = can;
-            UIKit.Size(b, -1, 190);
+            double cap = GameRules.Capacity(st, lane);
+            return cap <= 0 ? "-" : GameConfig.Money((long)cap);
         }
 
-        void UnitRow(StarData st, UnitDef def)
+        string Seconds(StarData st, double euros, GameRules.Lane lane)
         {
-            bool can = GameRules.CanRecruit(s, st, def.Type, out var reason);
-            bool missing = reason != null && (reason.StartsWith("Nécessite") || reason.StartsWith("Recherche"));
-            // Vaisseaux : caractéristiques au lieu de la description (une seule ligne lisible).
-            string sub = missing ? reason
-                : def.IsShip && def.Type != UnitType.VaisseauColon
-                    ? $"Vit. {def.SpeedClass} • Att. {def.Attack} • Coque {def.Hull} • {Seconds(st, def.BuildSeconds)}"
-                    : $"{def.Description}  •  {Seconds(st, def.BuildSeconds)}";
-            var row = ItemRow(def.Name, sub, missing ? UIKit.Bad : UISkin.TextDim, def.Icon != null ? "vaisseau_" + def.Icon : null);
-            var b = UISkin.Button(row, GameConfig.Money(def.Cost), () => { if (GameRules.Recruit(s, st, def.Type)) RebuildStarPanel(); },
-                fontSize: 26, wings: false);
-            b.interactable = can;
+            float sec = GameRules.BuildSeconds(st, euros, lane);
+            return float.IsInfinity(sec) ? "pas d'usine" : GameConfig.Duration(sec);
+        }
+
+        /// <summary>Caractéristiques d'un modèle avec l'équipement choisi par le joueur.</summary>
+        string UnitStats(UnitType t)
+        {
+            var def = GameConfig.Units[t];
+            string speed = def.IsShip ? $"Vit. {Equipment.SpeedClass(Player, t)} • " : "";
+            return $"{speed}Att. {Equipment.Attack(Player, t)} • Coque {Equipment.Hull(Player, t)}";
+        }
+
+        /// <summary>
+        /// Équipement d'un modèle : pour chaque type d'emplacement (missiles, boucliers, modules),
+        /// choisir parmi les équipements découverts. S'applique à toutes les unités de ce modèle.
+        /// </summary>
+        void DesignPage(StarData st, UnitType t)
+        {
+            var def = GameConfig.Units[t];
+            PageTitle("ÉQUIPEMENT", def.IsShip ? PanelPage.Vaisseaux : PanelPage.Blindes);
+            ItemRow(def.Name, $"{UnitStats(t)} • {GameConfig.Money(Equipment.UnitCost(Player, t))} l'unité", UIKit.Gold,
+                def.Icon != null ? "vaisseau_" + def.Icon : null);
+            Line("Monté sur toutes les unités de ce modèle, déjà construites comprises.", UIMetrics.TextMin, UISkin.TextDim);
+
+            var design = Equipment.Design(Player, t);
+            foreach (EquipSlot slot in System.Enum.GetValues(typeof(EquipSlot)))
+            {
+                int n = Equipment.Slots(def, slot);
+                if (n <= 0) continue;
+                Section($"{Equipment.SlotName(slot, true).ToUpperInvariant()}  ({n} emplacement{(n > 1 ? "s" : "")})");
+                string current = design?.Get(slot);
+                var choices = Equipment.Available(Player, def, slot).ToList();
+                EquipChoice(t, slot, null, "Aucun", "", current == null || Equipment.Get(current) == null);
+                foreach (var eq in choices)
+                    EquipChoice(t, slot, eq.Id, eq.Name, $"{eq.Effect} par emplacement • +{GameConfig.Money(eq.Cost * n)} l'unité", current == eq.Id);
+                if (choices.Count == 0)
+                    Line("Aucun équipement découvert : voir la recherche " + (def.IsShip ? "spatiale." : "terrestre."), UIMetrics.TextMin, UISkin.TextDim);
+            }
+        }
+
+        void EquipChoice(UnitType t, EquipSlot slot, string id, string name, string effect, bool chosen)
+        {
+            var row = ItemRow(name, effect, chosen ? UIKit.Good : UISkin.TextDim);
+            if (chosen)
+            {
+                UIKit.Size(UISkin.Text(row, "MONTÉ", 26, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleCenter), -1, 190);
+                return;
+            }
+            var b = UISkin.Button(row, "CHOISIR", () =>
+            {
+                Equipment.Design(Player, t, create: true).Set(slot, id);
+                RebuildStarPanel();
+            }, fontSize: 26, wings: false);
             UIKit.Size(b, -1, 190);
         }
 
         void ShipRow(FleetData f)
         {
             var def = GameConfig.Units[f.type];
-            var row = ItemRow(GameRules.FleetName(f), $"{GameRules.Composition(f)}  •  vitesse {GameRules.SpeedClass(f)}  •  radar {GameConfig.RadarShip:0}",
+            var row = ItemRow(GameRules.FleetName(f), $"{GameRules.Composition(f)}  •  vitesse {GameRules.SpeedClass(f)}  •  radar {GameConfig.ShipRadar(s, f):0.#}",
                 UISkin.TextDim, def.Icon != null ? "vaisseau_" + def.Icon : null);
             UIKit.Size(UISkin.Button(row, "ENVOYER", () => StartOrder(f), primary: true, fontSize: 26, wings: false), -1, 190);
         }
@@ -688,7 +857,7 @@ namespace GalacticTactics.UI
 
         void HandleTap(Vector2 screenPos)
         {
-            if (menuModal != null || radarModal != null || researchModal != null) return;
+            if (menuModal != null || radarModal != null || researchModal != null || fleetModal != null) return;
             Vector2 world = cam.ScreenToWorldPoint(screenPos);
             // Rayon de sélection ≥ 22 pt (cible de 44 pt) : 12 % de la demi-hauteur visible.
             float radius = Mathf.Max(1.5f, cam.orthographicSize * 0.12f);
@@ -737,11 +906,9 @@ namespace GalacticTactics.UI
         void SendSelectedFleet(StarData star, Vector2 world)
         {
             var f = ordering;
-            string what = GameRules.FleetName(f);
             if (star != null)
             {
                 GameRules.OrderMove(f, star);
-                ShowEvents(new List<string> { $"{what} en route vers {star.name} : arrivée dans {GameConfig.Duration(GameRules.TravelSeconds(f, star))}." });
             }
             else
             {
@@ -749,7 +916,6 @@ namespace GalacticTactics.UI
                 const float m = 20f;
                 var p = new Vector2(Mathf.Clamp(world.x, -m, s.width + m), Mathf.Clamp(world.y, -m, s.height + m));
                 GameRules.OrderMoveTo(f, p);
-                ShowEvents(new List<string> { $"{what} en route : arrivée dans {GameConfig.Duration(GameRules.TravelSeconds(f, p))}." });
             }
             SelectFleet(null);
         }
@@ -761,9 +927,11 @@ namespace GalacticTactics.UI
             if (f == null)
             {
                 banner.SetActive(false);
+                eventsPanel.SetActive(false); // la fiche de la flotte disparaît avec la sélection
                 return;
             }
             Select(null);
+            ShowFleetInfo(f);
             bannerText.text = $"{GameRules.FleetName(f)} (vitesse {GameRules.SpeedClass(f)}) : touchez une destination";
             banner.SetActive(true);
         }
@@ -783,6 +951,19 @@ namespace GalacticTactics.UI
 
         void CancelOrder() => SelectFleet(null);
 
+        /// <summary>Fenêtre de la flotte sélectionnée : nombre de vaisseaux par type, modèles 3D qui tournent.</summary>
+        void OpenFleet()
+        {
+            if (ordering == null || fleetModal != null || researchModal != null || menuModal != null) return;
+            fleetModal = FleetScreen.Create(transform, s, ordering, CloseFleet).gameObject;
+        }
+
+        void CloseFleet()
+        {
+            if (fleetModal != null) Destroy(fleetModal);
+            fleetModal = null;
+        }
+
         void NextIdleShip()
         {
             var idle = s.fleets.Where(f => f.ownerId == Player.id && !f.IsMoving).OrderBy(f => f.id).ToList();
@@ -799,11 +980,38 @@ namespace GalacticTactics.UI
             if (lines.Count == 0) return;
             recentEvents.AddRange(lines);
             while (recentEvents.Count > 5) recentEvents.RemoveAt(0);
+            if (ordering != null) return; // la fiche de la flotte sélectionnée occupe la place
             eventsText.text = string.Join("\n", recentEvents.Select(l => "• " + l));
             var rt = (RectTransform)eventsPanel.transform;
             rt.sizeDelta = new Vector2(rt.sizeDelta.x, 40 + 36 * recentEvents.Count);
             eventsPanel.SetActive(true);
             eventsTimer = 6f;
+        }
+
+        /// <summary>Fiche de la flotte sélectionnée, à la place des notifications : contenu, forces, trajet.</summary>
+        void ShowFleetInfo(FleetData f)
+        {
+            int attack = 0, hull = 0;
+            foreach (var t in f.Ships) { attack += GameConfig.Units[t].Attack; hull += GameConfig.Units[t].Hull; }
+
+            string where;
+            var dest = s.Star(f.targetStarId);
+            if (dest != null) where = $"En route vers {dest.name} : arrivée dans {GameConfig.Duration(GameRules.TravelSeconds(f, dest))}";
+            else if (f.moveToPoint) where = $"En route : arrivée dans {GameConfig.Duration(GameRules.TravelSeconds(f, new Vector2(f.tx, f.ty)))}";
+            else if (s.Star(f.starId) is { } at) where = $"En orbite de {at.name}";
+            else where = "À l'arrêt dans l'espace";
+
+            var lines = new[]
+            {
+                GameRules.FleetName(f),
+                GameRules.Composition(f),
+                $"Attaque {attack}  •  Coque {hull}  •  Vitesse {GameRules.SpeedClass(f)}  •  Radar {GameConfig.ShipRadar(s, f):0.#}",
+                where,
+            };
+            eventsText.text = string.Join("\n", lines);
+            eventsPanel.SetActive(true);
+            var rt = (RectTransform)eventsPanel.transform;
+            rt.sizeDelta = new Vector2(rt.sizeDelta.x, 36 + eventsText.preferredHeight); // lignes longues : retour à la ligne
         }
 
         // ---------------- Radars ----------------
