@@ -111,9 +111,11 @@ namespace GalacticTactics.Core
         public static PlanetSurface Get(GameState s, StarData st)
         {
             long key = ((long)s.seed << 20) ^ st.id;
-            if (cache.TryGetValue(key, out var m)) return m;
+            // Verrou : une nouvelle partie se génère en arrière-plan (écran de chargement).
+            PlanetSurface m;
+            lock (cache) if (cache.TryGetValue(key, out m)) return m;
             m = Generate(SeedOf(s, st), BiomeOf(s, st));
-            cache[key] = m;
+            lock (cache) cache[key] = m;
             return m;
         }
 

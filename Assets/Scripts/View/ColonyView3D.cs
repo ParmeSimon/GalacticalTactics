@@ -14,7 +14,7 @@ namespace GalacticTactics.View
     {
         const int Margin = Relief.Margin;   // cases de paysage autour de la carte (assez pour ne jamais en voir le bord)
         const int Res = Relief.Res;         // sommets du terrain par case
-        const int Layer = 30;       // calque réservé à la colonie : la caméra ne voit pas la galaxie (et inversement)
+        public const int Layer = 30; // calque réservé à la colonie : la caméra ne voit pas la galaxie (et inversement)
         const float WaterLevel = -0.12f;
         public const float MinDistance = 4f, MaxDistance = 46f;
 
@@ -361,6 +361,8 @@ namespace GalacticTactics.View
         public void RebuildObjects()
         {
             foreach (Transform c in objectsRoot) Destroy(c.gameObject);
+            buildingObjects.Clear();
+            stationTurrets.Clear();
 
             for (int i = 0; i < st.buildings.Count && i < st.buildingTiles.Count; i++)
             {
@@ -370,6 +372,13 @@ namespace GalacticTactics.View
                 {
                     go.name = def.Name;
                     AddSmoke(go);
+                }
+                buildingObjects[i] = go;
+                // Station de défense : la tourelle est un modèle à part, pour qu'elle puisse pivoter pendant un combat.
+                if (def.Type == BuildingType.StationDefense)
+                {
+                    var turret = Spawn(StationTurretModel, FootprintCenter(st.buildingTiles[i], def.Tiles, SlabTop + StationTurretHeight), objectsRoot, 180f);
+                    if (turret != null) stationTurrets[i] = turret.transform;
                 }
             }
             foreach (var q in st.queue)
@@ -385,7 +394,19 @@ namespace GalacticTactics.View
         }
 
         Material slabMat;
-        const float SlabTop = 0.03f; // dessus de la dalle : les bâtiments y sont posés
+        public const float SlabTop = 0.03f; // dessus de la dalle : les bâtiments y sont posés
+
+        /// <summary>Tourelle des stations de défense (modèle à part, posé sur le socle) et hauteur de son pivot au-dessus de la dalle.</summary>
+        public const string StationTurretModel = "Blindes/tourelle_defense";
+        public const float StationTurretHeight = 0.3f;
+        readonly Dictionary<int, GameObject> buildingObjects = new();
+        readonly Dictionary<int, Transform> stationTurrets = new();
+
+        /// <summary>Modèle 3D du bâtiment n° index de la planète (null s'il n'y en a pas).</summary>
+        public GameObject BuildingObject(int index) => buildingObjects.TryGetValue(index, out var go) ? go : null;
+
+        /// <summary>Tourelle de la station de défense n° index (null s'il n'y en a pas).</summary>
+        public Transform StationTurret(int index) => stationTurrets.TryGetValue(index, out var t) ? t : null;
 
         /// <summary>
         /// Dalle de béton sous chaque bâtiment et chantier, sur toute son emprise : des bâtiments collés
@@ -1044,6 +1065,9 @@ namespace GalacticTactics.View
         }
 
         public float Distance { get => distance; set { distance = Mathf.Clamp(value, MinDistance, MaxDistance); UpdateCamera(); } }
+
+        /// <summary>Cap de la caméra (degrés) : elle regarde vers (sin, 0, cos).</summary>
+        public float Yaw { get => yaw; set { yaw = value; UpdateCamera(); } }
 
         public void Focus(Vector3 point)
         {

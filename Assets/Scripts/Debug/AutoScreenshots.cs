@@ -52,6 +52,9 @@ namespace GalacticTactics.DebugTools
             yield return Shot("2c_kraal_facile");
 
             app.StartNewGame(new GameSetup { seed = 1234 });
+            yield return new WaitForSeconds(1.5f);
+            if (app.Loading) yield return Shot("2d_chargement");
+            while (app.Loading) yield return null;
             yield return new WaitForSeconds(2f);
             yield return Shot("3_partie");
             app.Hud.DebugPage(1);
@@ -89,19 +92,35 @@ namespace GalacticTactics.DebugTools
             }
             app.Hud.DebugPage(0);
 
-            // Arbre de recherche.
+            // Recherche : les technologies disponibles, puis l'une d'elles en cours.
             var rs = app.Hud.DebugOpenResearch();
             yield return new WaitForSeconds(0.5f);
             yield return Shot("7a_recherche");
-            rs.DebugSelect("medecine");
-            yield return new WaitForSeconds(0.2f);
             var player = app.State.Player;
-            Research.Start(app.State, player, Research.Get("medecine"));
+            foreach (TechCategory cat in Enum.GetValues(typeof(TechCategory)))
+                foreach (var tech in new List<TechDef>(Research.Available(app.State, player, cat)))
+                    if (Research.Start(app.State, player, tech)) rs.DebugSelect(tech.Id); // une seule à la fois : la première
             yield return new WaitForSeconds(0.5f);
             yield return Shot("7b_recherche_en_cours");
             app.Hud.DebugCloseResearch();
             yield return new WaitForSeconds(0.3f);
             yield return Shot("7c_hud_recherche");
+
+            // Diplomatie : un partenaire qui propose une alliance, puis un rival en guerre.
+            var rivals = app.State.empires.FindAll(x => !x.isPlayer);
+            foreach (var r in rivals.GetRange(0, 4)) Diplomacy.Meet(app.State, r, null);
+            rivals[1].opinion = 70;
+            Diplomacy.Propose(app.State, rivals[1], Treaty.Paix);
+            Diplomacy.Propose(app.State, rivals[1], Treaty.Commerce);
+            rivals[1].offer = Treaty.Alliance;
+            rivals[1].offerUntil = app.State.gameTime + 600;
+            var ds = app.Hud.DebugOpenDiplomacy();
+            yield return new WaitForSeconds(0.4f);
+            yield return Shot("7d_diplomatie_proposition");
+            ds.DebugSelect(rivals[0]);
+            yield return new WaitForSeconds(0.4f);
+            yield return Shot("7e_diplomatie_guerre");
+            app.Hud.DebugCloseDiplomacy();
 
             // Carte de la capitale.
             var capital = app.State.Star(app.State.Player.capitalStarId);

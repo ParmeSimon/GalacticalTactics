@@ -20,6 +20,15 @@ namespace GalacticTactics.View
         static readonly Dictionary<string, Material> materials = new();
         static Shader shader;
 
+        /// <summary>Charge un modèle en arrière-plan : le premier affichage ne fige plus l'image.</summary>
+        public static System.Collections.IEnumerator Preload(string name)
+        {
+            if (prefabs.ContainsKey(name)) yield break;
+            var request = Resources.LoadAsync<GameObject>(Folder + name);
+            yield return request;
+            prefabs[name] = request.asset as GameObject;
+        }
+
         public static GameObject Prefab(string name)
         {
             if (!prefabs.TryGetValue(name, out var p))

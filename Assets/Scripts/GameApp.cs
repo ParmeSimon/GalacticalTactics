@@ -1,3 +1,6 @@
+using System.Collections;
+using System.Threading;
+using System.Threading.Tasks;
 using GalacticTactics.Auth;
 using GalacticTactics.Core;
 using GalacticTactics.UI;
@@ -37,6 +40,11 @@ namespace GalacticTactics
         readonly System.Collections.Generic.List<string> pendingEvents = new();
         float radarTimer;
         float autosaveTimer;
+
+        LoadingScreen loadingScreen;
+        Coroutine loading;
+        /// <summary>Écran de chargement affiché : la partie n'a pas encore commencé.</summary>
+        public bool Loading => loading != null;
         const float AutosaveInterval = 60f; // secondes réelles
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -158,6 +166,8 @@ namespace GalacticTactics
                 return;
             }
 
+            if (Loading) return; // le temps de la partie ne démarre qu'une fois l'écran de chargement terminé
+
             // Simulation en temps réel (pas plus de 0,1 s par image pour éviter les sauts).
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f) * Speed;
             GameRules.Tick(state, dt, pendingEvents);
@@ -188,28 +198,82 @@ namespace GalacticTactics
 
         public void StartNewGame(GameSetup setup)
         {
-            var s = GalaxyGenerator.Create(setup);
-            var capital = s.Star(s.Player.capitalStarId);
+            if (Loading) return;
+            loading = StartCoroutine(CreateGame(setup));
+        }
+
+        /// <summary>Nouvelle partie : la galaxie se calcule sur un autre fil, l'écran de chargement reste fluide.</summary>
+        IEnumerator CreateGame(GameSetup setup)
+        {
+            loadingScreen = LoadingScreen.Create(uiRoot, "CRÉATION DE LA GALAXIE");
+            loadingScreen.Report(0.06f, "Formation des étoiles");
+            yield return null;
+            yield return null; // l'écran est affiché avant tout travail
+
+            int ready = 0, total = 1;
+            var task = Task.Run(() => GalaxyGenerator.Create(setup, (n, count) => { Volatile.Write(ref total, count); Volatile.Write(ref ready, n); }));
+            while (!task.IsCompleted)
+            {
+                int n = Volatile.Read(ref ready);
+                // On vise la fin de l'empire en cours : la barre avance sans à-coups entre deux étapes.
+                if (n > 0) loadingScreen.Report(0.06f + 0.74f * Mathf.Min(1f, (n + 0.8f) / total), $"Installation des empires  {Mathf.Min(n + 1, total)} / {total}");
+                yield return null;
+            }
+            if (task.IsFaulted)
+            {
+                Debug.LogException(task.Exception);
+                ShowHub();
+                yield break;
+            }
+            var s = task.Result;
             SaveSystem.Save(s);
-            EnterGame(s);
+            yield return OpenGame(s);
             hud.ShowEvents(new System.Collections.Generic.List<string>
             {
-                $"Bienvenue, Commandant. Votre capitale est {capital.name}.",
+                $"Bienvenue, Commandant. Votre capitale est {s.Star(s.Player.capitalStarId).name}.",
                 "Un vaisseau colon attend vos ordres en orbite.",
             });
         }
 
+        /// <summary>Fin du chargement : la carte se construit derrière l'écran, puis il s'efface et la partie démarre.</summary>
+        IEnumerator OpenGame(GameState s)
+        {
+            loadingScreen.Report(0.88f, "Préparation de la flotte");
+            yield return ShipModels.Preload(ShipModels.MarkerShip);
+            yield return ShipModels.Preload(ShipModels.MarkerFighter);
+            loadingScreen.Report(0.95f, "Ouverture de la carte");
+            yield return null;
+            EnterGame(s);
+            for (int i = 0; i < 3; i++) yield return null; // premières images de la carte, plus lentes : cachées
+            loadingScreen.Report(1f, "Prêt");
+            while (!loadingScreen.Full) yield return null;
+            loadingScreen.Close();
+            loadingScreen = null;
+            loading = null;
+        }
+
         public void LoadGame(string path)
         {
+            if (Loading) return;
+            loading = StartCoroutine(ReadGame(path));
+        }
+
+        IEnumerator ReadGame(string path)
+        {
+            loadingScreen = LoadingScreen.Create(uiRoot, "CHARGEMENT DE LA PARTIE");
+            loadingScreen.Report(0.4f, "Lecture de la sauvegarde");
+            yield return null;
+            yield return null;
             GameState s;
             try { s = SaveSystem.Load(path); }
             catch (System.Exception ex)
             {
                 Debug.LogError($"Impossible de charger {path} : {ex.Message}");
+                CancelLoading();
                 ShowLoad();
-                return;
+                yield break;
             }
-            EnterGame(s);
+            yield return OpenGame(s);
         }
 
         void EnterGame(GameState s)
@@ -217,6 +281,7 @@ namespace GalacticTactics
             SwitchScreen(null);
 
             state = s;
+            Research.SyncBonuses(s); // technologies et races de cette partie, avant le premier affichage
             Speed = 1f;
             autosaveTimer = AutosaveInterval;
             visibility = new Visibility(s);
@@ -232,8 +297,18 @@ namespace GalacticTactics
             hud.FocusCapital();
         }
 
+        /// <summary>Abandonne un chargement en cours (retour au hub, déconnexion, erreur).</summary>
+        void CancelLoading()
+        {
+            if (loading != null) StopCoroutine(loading);
+            if (loadingScreen != null) Destroy(loadingScreen.gameObject);
+            loading = null;
+            loadingScreen = null;
+        }
+
         void ExitGame()
         {
+            CancelLoading();
             if (hud != null) Destroy(hud.gameObject);
             if (galaxy != null) Destroy(galaxy.gameObject);
             hud = null;

@@ -29,9 +29,8 @@ namespace GalacticTactics.UI
         float pinchDistance, pinchAngle;
 
         // Interface
-        Text titleText, subtitleText, popText, needsText;
         RectTransform infoCard, infoContent, barsLayer;
-        readonly List<(BuildingDef def, Button button, Image frame, Text sub)> cards = new();
+        readonly List<(BuildingDef def, Image frame, Image icon, Text price, Text sub, GameObject family)> cards = new();
         readonly List<Action> liveUpdates = new();
         readonly List<(ProductionItem q, RectTransform bar, RectTransform fill)> siteBars = new();
 
@@ -168,85 +167,135 @@ namespace GalacticTactics.UI
 
         // ---------------- Panneaux ----------------
 
+        // Trois bandes fines autour de la carte, qui reste visible sur toute la largeur :
+        // en haut l'en-tête du HUD puis la ligne de la planète, en bas les bâtiments à construire.
+        const float Margin = 16f;
+        const float StripTop = 130f, StripHeight = 48f;                 // sous l'en-tête du HUD (112 de haut, à 12 du bord)
+        const float DockHeight = 148f, CardWidth = 240f, CardHeight = 128f;
+        const float InfoHeight = 116f, InfoWidth = 1240f;
+
+        /// <summary>Bas de la ligne de la planète (distance au haut de l'écran) : les notifications du HUD se placent dessous.</summary>
+        public const float StripBottom = StripTop + StripHeight;
+
+        /// <summary>Ligne de la planète : nom, habitants, moral, revenus, besoins. Laisse passer les gestes vers la carte.</summary>
         void BuildSummary(RectTransform root)
         {
             var panel = UIKit.Panel(root, UIKit.PanelColor, "Summary");
-            UIKit.Place(panel.rectTransform, new Vector2(0, 1), new Vector2(16, -136), new Vector2(600, 170));
-            var v = UIKit.VLayout(panel, 2);
-            v.padding = new RectOffset(24, 24, 12, 12);
-            // Hauteur selon le contenu : la ligne « Manque » peut passer sur deux lignes.
-            panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            titleText = UISkin.Text(panel.transform, st.name.ToUpperInvariant(), 36, UISkin.TextSteel, UISkin.FontTitle);
-            UIKit.Size(titleText, 46);
-            subtitleText = UISkin.Text(panel.transform, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody);
-            UIKit.Size(subtitleText, 28);
-            popText = UISkin.Text(panel.transform, "", 28, UISkin.TextSteel, UISkin.FontBold);
-            UIKit.Size(popText, 34);
-            needsText = UISkin.Text(panel.transform, "", UIMetrics.TextMin, UIKit.Good, UISkin.FontBold);
-            subtitleText.text = $"{(st.isCapital ? "Capitale" : "Colonie")}  •  sol {Surface.BiomeName(map.Biome).ToLowerInvariant()}";
+            panel.raycastTarget = false;
+            UIKit.Place(panel.rectTransform, new Vector2(0, 1), new Vector2(Margin, -StripTop), new Vector2(900, StripHeight));
+            var h = UIKit.HLayout(panel, 26);
+            h.padding = new RectOffset(22, 22, 2, 2);
+            panel.gameObject.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            Text Cell(string text, int size, Color color, Font font) => UISkin.Text(panel.transform, text, size, color, font);
+            Cell(st.name.ToUpperInvariant(), 28, UISkin.TextSteel, UISkin.FontTitle);
+            var pop = Cell("", 26, UISkin.TextSteel, UISkin.FontBold);
+            var morale = Cell("", 26, UIKit.Good, UISkin.FontBold);
+            var income = Cell("", 26, UIKit.Gold, UISkin.FontBold);
+            var needs = Cell("", UIMetrics.TextMin, UIKit.Good, UISkin.FontBold);
             liveUpdates.Add(() =>
             {
                 var p = Population.Stats(st);
-                popText.text = $"{GameConfig.People(st.population)} hab.   •   Moral {st.morale:0} %";
+                pop.text = $"{GameConfig.Millions(st.population)} hab.";
+                float target = Population.TargetMorale(st);
+                string trend = target > st.morale + 0.5f || target < st.morale - 0.5f ? $"  (vers {target:0} %)" : "";
+                morale.text = $"Moral {st.morale:0} %{trend}";
+                morale.color = st.morale < Population.GrowthMorale || target < st.morale - 0.5f ? UIKit.Bad : UIKit.Good;
+                income.text = GameConfig.SignedMoney(GameRules.PlanetIncomePerMin(st)) + "/min";
                 var missing = new List<string>();
                 foreach (var n in Population.Needs(st, p)) if (!n.Met) missing.Add(n.Name);
-                needsText.text = missing.Count == 0 ? "Tous les besoins sont satisfaits" : "Manque : " + string.Join(", ", missing);
-                needsText.color = missing.Count == 0 ? UIKit.Good : UIKit.Bad;
+                // Trois besoins au plus : la ligne tient sur l'écran le plus étroit.
+                string more = missing.Count > 3 ? $" +{missing.Count - 3}" : "";
+                needs.text = missing.Count == 0 ? "Besoins satisfaits" : "Manque : " + string.Join(", ", missing.GetRange(0, Mathf.Min(3, missing.Count))) + more;
+                needs.color = missing.Count == 0 ? UIKit.Good : UIKit.Bad;
             });
         }
 
+        static readonly string[] Families = { "HABITANTS", "ÉNERGIE", "ÉCONOMIE", "INDUSTRIE", "RECHERCHE", "DÉFENSE" };
+
+        static int Family(BuildingDef d) =>
+            d.Energy > 0 ? 1 : d.Infrastructure ? 0 : d.IncomePercent > 0 ? 2 : d.ShipsPerMin > 0 || d.TanksPerMin > 0 ? 3
+            : d.Type is BuildingType.RechercheBatiments or BuildingType.RechercheVaisseaux or BuildingType.RechercheBlindes ? 4 : 5;
+
+        /// <summary>Bâtiments à construire : une bande en bas, à faire glisser de côté, rangée par famille.</summary>
         void BuildBuildList(RectTransform root)
         {
-            var panel = UISkin.Panel(root, "BuildList");
-            var rt = panel.rectTransform;
-            rt.anchorMin = new Vector2(1, 0);
-            rt.anchorMax = new Vector2(1, 1);
-            rt.pivot = new Vector2(1, 0.5f);
-            rt.offsetMin = new Vector2(-430, 16);
-            rt.offsetMax = new Vector2(-16, -132);
-            var inner = UIKit.Stretch(UIKit.NewRect(rt, "Inner"), 26, 24, 26, 24);
-            var content = UIKit.ScrollArea(inner, 10);
-            UIKit.Size(UISkin.Text(content, "CONSTRUIRE", 28, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle), 40);
+            var dock = UIKit.Panel(root, UIKit.PanelColor, "BuildList");
+            var rt = dock.rectTransform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = new Vector2(1, 0);
+            rt.pivot = new Vector2(0.5f, 0);
+            rt.offsetMin = new Vector2(Margin, 10);
+            rt.offsetMax = new Vector2(-Margin, 10 + DockHeight);
 
-            foreach (var def in GameConfig.Buildings.Values)
+            var viewport = UIKit.Stretch(UIKit.NewRect(rt, "Viewport"), 10, 0, 10, 0);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            viewport.gameObject.AddComponent<Image>().color = Color.clear; // pour recevoir le glisser
+            var content = UIKit.NewRect(viewport, "Content");
+            content.anchorMin = Vector2.zero;
+            content.anchorMax = new Vector2(0, 1);
+            content.pivot = new Vector2(0, 0.5f);
+            content.offsetMin = content.offsetMax = Vector2.zero;
+            var h = UIKit.HLayout(content, 8);
+            h.childForceExpandHeight = false;
+            content.gameObject.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var scroll = dock.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.content = content;
+            scroll.vertical = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 60f;
+
+            for (int f = 0; f < Families.Length; f++)
             {
-                if (!def.Buildable) continue;
-                var d = def;
-                var card = UIKit.Panel(content, UIKit.CardColor, "Card");
-                UIKit.Size(card, 136);
-                var button = card.gameObject.AddComponent<Button>();
-                button.targetGraphic = card;
-                var cb = button.colors;
-                cb.disabledColor = new Color(0.6f, 0.6f, 0.6f, 0.55f);
-                button.colors = cb;
-                button.onClick.AddListener(() => StartPlacement(d.Type));
-
-                var icon = UIKit.NewRect(card.transform, "Icon").gameObject.AddComponent<Image>();
-                icon.sprite = UISkin.Sprite("bat_" + d.Sprite);
-                icon.preserveAspect = true;
-                icon.raycastTarget = false;
-                UIKit.Place(icon.rectTransform, new Vector2(0, 0.5f), new Vector2(6, 0), new Vector2(104, 104));
-
-                // Trois bandes fixes (nom / description / prix) : le texte rétrécit au lieu de déborder.
-                var name = UISkin.Text(card.transform, d.Name, 26, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleLeft);
-                CardBand(name, 18, 98, 6);   // haut : 32 px
-                var desc = UISkin.Text(card.transform, d.Description, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleLeft);
-                CardBand(desc, 16, 38, 38);  // milieu : 60 px (deux lignes)
-                var sub = UISkin.Text(card.transform, "", UIMetrics.TextMin, UIKit.Gold, UISkin.FontBody, TextAnchor.MiddleLeft);
-                CardBand(sub, 16, 6, 100);   // bas : 30 px
-                cards.Add((d, button, card, sub));
+                var label = FamilyLabel(content, Families[f]);
+                foreach (var def in GameConfig.Buildings.Values)
+                    if (def.Buildable && Family(def) == f) BuildCard(content, def, label);
             }
             liveUpdates.Add(UpdateCards);
         }
 
-        /// <summary>Place un texte de carte dans une bande horizontale (marges en px depuis le bas et le haut de la carte), une seule taille de police qui rétrécit si besoin.</summary>
-        static void CardBand(Text t, int minSize, float bottom, float top)
+        /// <summary>Nom de la famille, écrit à la verticale devant ses cartes.</summary>
+        static GameObject FamilyLabel(Transform parent, string text)
         {
-            var r = t.rectTransform;
-            r.anchorMin = Vector2.zero;
-            r.anchorMax = Vector2.one;
-            r.offsetMin = new Vector2(118, bottom);
-            r.offsetMax = new Vector2(-8, -top);
+            var box = UIKit.NewRect(parent, "Family");
+            UIKit.Size(box, CardHeight, 30);
+            var t = UISkin.Text(box, text, UIMetrics.TextMin, new Color(0.78f, 0.74f, 0.67f), UISkin.FontBold, TextAnchor.MiddleCenter);
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIKit.Place(t.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(CardHeight, 30));
+            t.rectTransform.localRotation = Quaternion.Euler(0, 0, 90);
+            return box.gameObject;
+        }
+
+        void BuildCard(Transform parent, BuildingDef d, GameObject family)
+        {
+            var frame = UIKit.NewRect(parent, "Card").gameObject.AddComponent<Image>();
+            frame.sprite = UISkin.Sprite("btn_normal");
+            frame.type = Image.Type.Sliced;
+            UIKit.Size(frame, CardHeight, CardWidth);
+            var button = frame.gameObject.AddComponent<Button>();
+            button.targetGraphic = frame;
+            // Toujours touchable : la fiche explique l'effet du bâtiment, et ce qui empêche de le construire.
+            button.onClick.AddListener(() => { if (placing == d.Type) CancelPlacement(); else StartPlacement(d.Type); });
+
+            var icon = UIKit.NewRect(frame.transform, "Icon").gameObject.AddComponent<Image>();
+            icon.sprite = UISkin.Sprite("bat_" + d.Sprite);
+            icon.preserveAspect = true;
+            icon.raycastTarget = false;
+            UIKit.Place(icon.rectTransform, Vector2.zero, new Vector2(12, 10), new Vector2(78, 76));
+
+            CardBand(UISkin.Text(frame.transform, d.Name, 26, UISkin.TextSteel, UISkin.FontBold), 18, 84, 10, 16); // toute la largeur, au-dessus de l'image
+            var price = UISkin.Text(frame.transform, GameConfig.Money(d.Cost), 26, UIKit.Gold, UISkin.FontBold);
+            CardBand(price, 20, 48, 46, 96);
+            var sub = UISkin.Text(frame.transform, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody);
+            CardBand(sub, 16, 14, 82, 96);
+            cards.Add((d, frame, icon, price, sub, family));
+        }
+
+        /// <summary>Place un texte de carte dans une bande horizontale (marges en px depuis le bas et le haut de la carte) ; il rétrécit si besoin.</summary>
+        static void CardBand(Text t, int minSize, float bottom, float top, float left)
+        {
+            UIKit.Stretch(t.rectTransform, left, bottom, 12, top);
             t.verticalOverflow = VerticalWrapMode.Truncate;
             t.resizeTextForBestFit = true;
             t.resizeTextMinSize = minSize;
@@ -256,31 +305,40 @@ namespace GalacticTactics.UI
         void UpdateCards()
         {
             var empire = s.Empire(st.ownerId);
-            foreach (var (def, button, frame, sub) in cards)
+            GameObject family = null;
+            bool any = false;
+            foreach (var (def, frame, icon, price, sub, label) in cards)
             {
+                if (label != family) { ShowFamily(family, any); family = label; any = false; }
                 // Bâtiments pas encore débloqués par la recherche : on ne les montre pas.
                 bool unlocked = empire == null || Research.IsUnlocked(empire, def.Type);
                 if (frame.gameObject.activeSelf != unlocked) frame.gameObject.SetActive(unlocked);
                 if (!unlocked) continue;
+                any = true;
 
                 bool can = GameRules.CanBuild(s, st, def.Type, out var reason);
-                button.interactable = can;
-                bool selected = placing == def.Type;
-                frame.color = selected ? new Color(0.35f, 0.27f, 0.1f, 0.98f) : UIKit.CardColor;
-                string price = GameConfig.Money(def.Cost);
-                sub.text = can || reason == null ? price : $"{price}  •  {reason}";
-                sub.color = can || reason == null ? UIKit.Gold : UIKit.Bad;
+                frame.sprite = UISkin.Sprite(placing == def.Type ? "btn_primary" : "btn_normal");
+                icon.color = can ? Color.white : new Color(0.5f, 0.5f, 0.5f, 0.7f);
+                price.color = can ? UIKit.Gold : UIKit.Bad;
+                sub.text = can ? $"{GameConfig.People(def.Workers)} empl." : reason;
+                sub.color = can ? UISkin.TextDim : UIKit.Bad;
             }
+            ShowFamily(family, any);
         }
 
+        static void ShowFamily(GameObject label, bool show)
+        {
+            if (label != null && label.activeSelf != show) label.SetActive(show);
+        }
+
+        /// <summary>Fiche du bâtiment choisi (à poser ou déjà construit) : une bande juste au-dessus des bâtiments à construire.</summary>
         void BuildInfoCard(RectTransform root)
         {
             var panel = UIKit.Panel(root, UIKit.PanelColor, "Info");
             infoCard = panel.rectTransform;
-            UIKit.Place(infoCard, new Vector2(0, 1), new Vector2(16, -350), new Vector2(600, 270));
-            infoContent = UIKit.Stretch(UIKit.NewRect(infoCard, "Content"), 24, 14, 24, 12);
-            var v = UIKit.VLayout(infoContent, 4);
-            v.childForceExpandHeight = false;
+            UIKit.Place(infoCard, new Vector2(0.5f, 0), new Vector2(0, 10 + DockHeight + 8), new Vector2(InfoWidth, InfoHeight));
+            infoContent = UIKit.Stretch(UIKit.NewRect(infoCard, "Content"), 24, 10, 14, 10);
+            UIKit.HLayout(infoContent, 14);
             infoCard.gameObject.SetActive(false);
         }
 
@@ -295,21 +353,24 @@ namespace GalacticTactics.UI
 
             if (placing != null)
             {
-                var def = GameConfig.Buildings[placing.Value];
-                InfoTitle($"PLACER : {def.Name.ToUpperInvariant()}");
-                InfoLine($"{def.Description}  •  {GameConfig.Money(def.Cost)}", UISkin.TextSteel);
-                var hint = InfoLine("", UISkin.TextDim);
+                var type = placing.Value;
+                var def = GameConfig.Buildings[type];
+                var body = InfoTexts(def.Name);
+                string effect = def.Description;
+                if (def.CommerceWeight > 0)
+                    effect += $" ({Population.CommerceMorale(st, type) - Population.CommerceMorale(st):0.#})";
+                if (def.Energy < 0) effect += $"  •  énergie {def.Energy}";
+                var ok = UISkin.Button(infoContent, "CONSTRUIRE ICI", ConfirmPlacement, primary: true, fontSize: 28, wings: false);
+                UIKit.Size(ok, UIMetrics.MinTouch, 280);
+                UIKit.Size(UISkin.Button(infoContent, "ANNULER", CancelPlacement, fontSize: 28, wings: false), UIMetrics.MinTouch, 190);
                 infoLive.Add(() =>
                 {
-                    bool ok = Surface.CanPlace(s, st, placing.Value, ghostAt);
-                    hint.text = ok ? "Touchez la carte pour déplacer, puis validez." : "Impossible ici : il faut un sol libre et constructible.";
-                    hint.color = ok ? UISkin.TextDim : UIKit.Bad;
+                    bool can = GameRules.CanBuild(s, st, type, out var reason);
+                    bool free = Surface.CanPlace(s, st, type, ghostAt);
+                    ok.interactable = can && free;
+                    body.text = !can ? $"{effect}\n{reason}" : free ? $"{effect}\nTouchez la carte pour déplacer." : "Impossible ici : il faut un sol libre et constructible.";
+                    body.color = can && free ? UISkin.TextSteel : UIKit.Bad;
                 });
-                var row = InfoButtons();
-                var ok2 = UISkin.Button(row, "CONSTRUIRE ICI", ConfirmPlacement, primary: true, fontSize: 28, wings: false);
-                UIKit.Size(ok2, -1, 300);
-                infoLive.Add(() => ok2.interactable = Surface.CanPlace(s, st, placing.Value, ghostAt) && GameRules.CanBuild(s, st, placing.Value, out _));
-                UIKit.Size(UISkin.Button(row, "ANNULER", CancelPlacement, fontSize: 28, wings: false), -1, 220);
                 return;
             }
 
@@ -317,49 +378,41 @@ namespace GalacticTactics.UI
             {
                 var q = selectedSite;
                 var def = GameConfig.Buildings[q.building];
-                InfoTitle(def.Name.ToUpperInvariant());
-                InfoLine(def.Description, UISkin.TextSteel);
-                var status = InfoLine("", UIKit.Gold);
-                infoLive.Add(() =>
-                {
-                    float left = GameRules.SecondsLeft(st, q);
-                    bool first = GameRules.IsActive(st, q);
-                    status.text = first ? $"En construction : {q.Ratio * 100:0} %  •  reste {GameConfig.Duration(left)}" : "En attente dans la file de production";
-                });
-                var row = InfoButtons();
+                var body = InfoTexts(def.Name);
+                infoLive.Add(() => body.text = def.Description + "\n" + (GameRules.IsActive(st, q)
+                    ? $"En construction : {q.Ratio * 100:0} %  •  reste {GameConfig.Duration(GameRules.SecondsLeft(st, q))}"
+                    : "En attente dans la file de production"));
                 if (!GameRules.IsColonyCentre(q)) // le centre d'une nouvelle colonie ne s'annule pas
-                    UIKit.Size(UISkin.Button(row, "ANNULER LE CHANTIER", () => { GameRules.CancelProduction(s, st, q); selectedSite = null; RebuildObjects(); }, fontSize: 26, wings: false), -1, 330);
-                UIKit.Size(UISkin.Button(row, "FERMER", ClearSelection, fontSize: 26, wings: false), -1, 190);
+                    UIKit.Size(UISkin.Button(infoContent, "ANNULER LE CHANTIER", () => { GameRules.CancelProduction(s, st, q); selectedSite = null; RebuildObjects(); }, fontSize: 26, wings: false), UIMetrics.MinTouch, 320);
+                UIKit.Size(UISkin.Button(infoContent, "FERMER", ClearSelection, fontSize: 26, wings: false), UIMetrics.MinTouch, 170);
                 return;
             }
 
             {
                 int index = selectedIndex;
                 var def = GameConfig.Buildings[st.buildings[index]];
-                InfoTitle(def.Name.ToUpperInvariant());
-                InfoLine(def.Description, UISkin.TextSteel);
-                var detail = InfoLine("", UISkin.TextDim);
+                var body = InfoTexts(def.Name);
                 infoLive.Add(() =>
                 {
                     var p = Population.Stats(st);
                     float f = def.Energy < 0 ? p.Efficiency : def.Workers > 0 ? p.WorkerRatio : 1f;
-                    string energy = def.Energy == 0 ? "" : def.Energy > 0 ? $"  •  produit {def.Energy} d'énergie" : $"  •  consomme {-def.Energy} d'énergie";
+                    string energy = def.Energy < 0 ? $"  •  énergie {def.Energy}" : "";
                     string staff = def.Workers > 0 ? $"{GameConfig.People(def.Workers)} employés" : "Aucun employé";
-                    detail.text = $"{staff}{energy}\nFonctionne à {f * 100:0} %" + (f < 0.995f ? "  (manque d'énergie ou de main-d'œuvre)" : "");
-                    detail.color = f < 0.995f ? UIKit.Bad : UISkin.TextDim;
+                    string lack = f >= 0.995f ? "" : p.WorkerRatio < 0.995f ? " (manque d'employés)" : " (manque d'énergie)";
+                    body.text = $"{def.Description}\n{staff}{energy}  •  fonctionne à {f * 100:0} %{lack}";
+                    body.color = f < 0.995f ? UIKit.Bad : UISkin.TextSteel;
                 });
-                var row = InfoButtons();
                 if (GameRules.CanDemolish(st, index))
                 {
                     long refund = (long)(def.Cost * GameRules.DemolishRefund);
-                    UIKit.Size(UISkin.Button(row, $"DÉMOLIR  +{GameConfig.Money(refund)}", () =>
+                    UIKit.Size(UISkin.Button(infoContent, $"DÉMOLIR  +{GameConfig.Money(refund)}", () =>
                     {
                         GameRules.Demolish(s, st, index);
                         selectedIndex = -1;
                         RebuildObjects();
-                    }, fontSize: 26, wings: false), -1, 330);
+                    }, fontSize: 26, wings: false), UIMetrics.MinTouch, 320);
                 }
-                UIKit.Size(UISkin.Button(row, "FERMER", ClearSelection, fontSize: 26, wings: false), -1, 190);
+                UIKit.Size(UISkin.Button(infoContent, "FERMER", ClearSelection, fontSize: 26, wings: false), UIMetrics.MinTouch, 170);
             }
         }
 
@@ -367,20 +420,20 @@ namespace GalacticTactics.UI
 
         string InfoSignature() => $"{placing}|{selectedIndex}|{selectedSite?.GetHashCode()}";
 
-        void InfoTitle(string text) => UIKit.Size(UISkin.Text(infoContent, text, 30, UISkin.TextWarm, UISkin.FontTitle), 40);
-
-        Text InfoLine(string text, Color color)
+        /// <summary>Partie gauche de la fiche : le nom, puis deux lignes de texte (renvoyées pour être mises à jour).</summary>
+        Text InfoTexts(string title)
         {
-            var t = UISkin.Text(infoContent, text, UIMetrics.TextMin, color, UISkin.FontBody, TextAnchor.UpperLeft);
-            var fitter = t.gameObject.AddComponent<ContentSizeFitter>();
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            return t;
-        }
-
-        RectTransform InfoButtons()
-        {
-            UIKit.Spacer(infoContent, 4);
-            return UIKit.Row(infoContent, UIMetrics.MinTouch, 16);
+            var box = UIKit.NewRect(infoContent, "Texts");
+            UIKit.Size(box, -1, -1, 1);
+            UIKit.VLayout(box, 0, 0, TextAnchor.MiddleLeft);
+            UIKit.Size(UISkin.Text(box, title.ToUpperInvariant(), 28, UISkin.TextWarm, UISkin.FontTitle), 34);
+            var body = UISkin.Text(box, "", UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody);
+            UIKit.Size(body, 60);
+            body.verticalOverflow = VerticalWrapMode.Truncate;
+            body.resizeTextForBestFit = true;
+            body.resizeTextMinSize = 18;
+            body.resizeTextMaxSize = UIMetrics.TextMin;
+            return body;
         }
 
         // ---------------- Placement ----------------

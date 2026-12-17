@@ -39,6 +39,37 @@ namespace GalacticTactics.Tests
         }
 
         [Test]
+        public void Commerce_BaisseLeMoral_DePlusEnPlus()
+        {
+            var st = TestGame.Capital(TestGame.New());
+            st.population = 1_000_000; // aucun besoin ne manque, seul le commerce change
+            st.buildings.Clear();
+            st.buildings.Add(BuildingType.CentreColonie);
+            float last = Population.CommerceMorale(st), lastStep = 0;
+            Assert.AreEqual(0, last);
+            for (int i = 0; i < 6; i++)
+            {
+                float predicted = Population.CommerceMorale(st, BuildingType.CentreAffaires);
+                st.buildings.Add(BuildingType.CentreAffaires);
+                float now = Population.CommerceMorale(st), step = last - now;
+                Assert.AreEqual(predicted, now, 1e-4f);
+                Assert.Greater(step, lastStep, "chaque centre coûte plus de moral que le précédent");
+                last = now;
+                lastStep = step;
+            }
+            Assert.Less(Population.TargetMorale(st), Population.RiotMorale, "trop de commerce : émeutes, plus aucun revenu");
+        }
+
+        [TestCase(200, "< 0,1 M")]
+        [TestCase(460_703, "0,4 M")]
+        [TestCase(1_000_000, "1 M")]
+        [TestCase(1_099_999, "1 M")]
+        [TestCase(4_520_000, "4,5 M")]
+        [TestCase(15_000_000, "15 M")]
+        public void Habitants_AffichesEnMillions(double people, string expected) =>
+            Assert.AreEqual(expected, GameConfig.Millions(people));
+
+        [Test]
         public void Surplus_MainDOeuvreEtEnergie()
         {
             var st = new StarData { ownerId = 0, demography = 100, population = 1_000_000 };

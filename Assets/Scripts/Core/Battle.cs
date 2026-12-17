@@ -5,18 +5,24 @@ using UnityEngine;
 
 namespace GalacticTactics.Core
 {
-    /// <summary>Un vaisseau pendant une bataille spatiale.</summary>
+    /// <summary>
+    /// Un vaisseau pendant une bataille spatiale, ou un groupe de 2 à 4 vaisseaux du même modèle dans les grosses flottes :
+    /// il se déplace et se commande comme un seul, avec une barre de vie et le nombre de vaisseaux restants. Les dégâts
+    /// les détruisent l'un après l'autre, et le groupe tire avec ceux qui restent.
+    /// </summary>
     public class BattleShip
     {
         public UnitType type;
         public int side;                 // 0 : notre flotte (en bas), 1 : l'ennemi (en haut)
         public bool fighter;             // se pilote tout seul, ne reçoit pas d'ordres
         public Vector2 pos, dir;         // position et cap (vecteur unité)
-        public float hull, maxHull;      // équipement compris
-        public float attack;             // dégâts par seconde, avant Battle.DamageScale
+        public int count = 1;            // vaisseaux du groupe au départ
+        public float unitHull;           // coque d'un seul vaisseau, équipement compris
+        public float hull, maxHull;      // coque de tout le groupe
+        public float attack;             // dégâts par seconde d'un seul vaisseau, avant Battle.DamageScale
         public float range, speed, turn; // portée de tir, vitesse, rotation (radians par seconde)
         public float length;             // taille à l'écran et encombrement
-        public int guns;                 // tirs par salve, répartis entre les cibles à portée
+        public int guns;                 // tirs par salve et par vaisseau, répartis entre les cibles à portée
 
         // Ordres du joueur (gros vaisseaux uniquement).
         public Vector2? moveOrder;       // aller ici, puis y rester
@@ -27,6 +33,10 @@ namespace GalacticTactics.Core
         internal Vector2 breakDir;
 
         public bool Alive => hull > 0f;
+        /// <summary>Vaisseaux encore en vie dans le groupe.</summary>
+        public int Left => hull <= 0f ? 0 : Math.Min(count, (int)Math.Ceiling(hull / unitHull - 1e-3f));
+        /// <summary>Vie du vaisseau n° i du groupe, de 0 à 1 (le dernier est touché en premier).</summary>
+        public float Health(int i) => Mathf.Clamp01(hull / unitHull - i);
     }
 
     /// <summary>Bilan d'une bataille, vu du joueur.</summary>
@@ -54,6 +64,11 @@ namespace GalacticTactics.Core
         public const float Step = 0.05f;       // pas de la simulation (s)
         const float MaxSeconds = 1200f;        // garde-fou d'une bataille simulée
         const float ReloadSeconds = 1.2f;
+        const double DefenseShare = 1 / 3.0;   // part des tirs d'un gros vaisseau sans escorte contre les chasseurs
+        /// <summary>Au-delà de ce nombre par camp, les vaisseaux se regroupent : la bataille reste fluide et lisible sur un téléphone.</summary>
+        public const int MaxFighterGroups = 160, MaxShipGroups = 24;
+        /// <summary>Vaisseaux par groupe, au plus.</summary>
+        public const int MaxStack = 4;
 
         public readonly int playerFleetId, enemyFleetId;
         public readonly List<BattleShip> ships = new();
@@ -74,7 +89,8 @@ namespace GalacticTactics.Core
             Deploy(s.Empire(enemy.ownerId), enemy, 1);
         }
 
-        public int Count(int side) => ships.Count(x => x.side == side && x.Alive);
+        /// <summary>Vaisseaux encore en vie de ce camp (ceux des groupes comptés un par un).</summary>
+        public int Count(int side) => ships.Where(x => x.side == side).Sum(x => x.Left);
 
         /// <summary>Finie : un camp n'a plus de vaisseau, ou plus personne n'a d'arme.</summary>
         public bool Over
@@ -111,18 +127,40 @@ namespace GalacticTactics.Core
             _ => 2.55f, // colon
         };
 
+        /// <summary>
+        /// Partage une flotte en groupes d'un même modèle : le plus petit groupe possible (1 à MaxStack vaisseaux) qui tient
+        /// dans le nombre de groupes permis. Une petite flotte n'est pas regroupée ; une très grande a des groupes en plus.
+        /// </summary>
+        public static List<(UnitType type, int count)> Stacks(IEnumerable<UnitType> ships)
+        {
+            var result = new List<(UnitType, int)>();
+            foreach (var kind in ships.GroupBy(t => GameConfig.Units[t].IsFighter))
+            {
+                var types = kind.GroupBy(t => t).Select(g => (type: g.Key, n: g.Count())).ToList();
+                int size = 1, max = kind.Key ? MaxFighterGroups : MaxShipGroups;
+                while (size < MaxStack && types.Sum(t => (t.n + size - 1) / size) > max) size++;
+                foreach (var (type, n) in types)
+                {
+                    int groups = (n + size - 1) / size;
+                    for (int i = 0; i < groups; i++) result.Add((type, n / groups + (i < n % groups ? 1 : 0))); // groupes égaux, à un près
+                }
+            }
+            return result;
+        }
+
         void Deploy(EmpireData e, FleetData f, int side)
         {
             float forward = side == 0 ? 1f : -1f; // chaque camp regarde l'autre
             var mine = new List<BattleShip>();
-            foreach (var t in f.Ships)
+            foreach (var (t, n) in Stacks(f.Ships))
             {
                 var u = GameConfig.Units[t];
+                float hull = Equipment.Hull(e, t);
                 int cls = Equipment.SpeedClass(e, t);
                 mine.Add(new BattleShip
                 {
                     type = t, side = side, fighter = u.IsFighter, dir = new Vector2(0, forward), length = LengthOf(t),
-                    hull = Equipment.Hull(e, t), maxHull = Equipment.Hull(e, t), attack = Equipment.Attack(e, t),
+                    count = n, unitHull = hull, hull = hull * n, maxHull = hull * n, attack = Equipment.Attack(e, t),
                     range = u.IsFighter ? 7f : 15f + u.MissileSlots,
                     speed = cls * (u.IsFighter ? 1.1f : 0.35f),
                     turn = u.IsFighter ? 3.4f : 0.7f,
@@ -148,13 +186,14 @@ namespace GalacticTactics.Core
                 x.pos = new Vector2(px, -forward * Mathf.Min(y, HalfHeight + 1f - x.length * 0.5f));
             }
 
-            // Chasseurs devant, en rangs de 20.
+            // Chasseurs devant, en larges rangs.
+            const int Row = 40;
             int i = 0;
             var fighters = mine.Where(x => x.fighter).ToList();
             foreach (var x in fighters)
             {
-                int row = i / 20, inRow = Mathf.Min(20, fighters.Count - row * 20);
-                float px = (i % 20 - (inRow - 1) * 0.5f) * 1.5f;
+                int row = i / Row, inRow = Mathf.Min(Row, fighters.Count - row * Row);
+                float px = (i % Row - (inRow - 1) * 0.5f) * 1.5f;
                 x.pos = new Vector2(px, -forward * Mathf.Min(HalfHeight, 10f + row * 1.1f));
                 i++;
             }
@@ -205,12 +244,32 @@ namespace GalacticTactics.Core
             }
         }
 
+        /// <summary>Adversaire naturel : chasseur contre chasseur, gros vaisseau armé contre gros vaisseau armé.</summary>
+        static bool Peers(BattleShip a, BattleShip b) => a.fighter == b.fighter && b.attack > 0;
+
+        /// <summary>
+        /// Faut-il laisser tranquilles ceux de l'autre catégorie ? Oui tant qu'il reste un adversaire naturel ;
+        /// mais sans chasseurs pour les couvrir, les gros vaisseaux se défendent avec un tir
+        /// sur trois (DefenseShare), le reste va aux gros.
+        /// </summary>
+        bool OnlyPeers(BattleShip x)
+        {
+            bool peer = false, escort = false;
+            foreach (var o in ships)
+            {
+                if (!o.Alive) continue;
+                if (o.side != x.side) peer |= Peers(x, o);
+                else escort |= o.fighter;
+            }
+            return peer && escort; // un chasseur est sa propre escorte
+        }
+
         void ChooseTarget(BattleShip x)
         {
             if (x.attackOrder != null) { x.target = x.attackOrder; return; }
             x.retarget -= Step;
             if (x.target != null && x.target.Alive
-                && (x.retarget > 0 || (!x.fighter && (x.target.pos - x.pos).magnitude < x.range))) return; // un canon finit sa cible
+                && (x.retarget > 0 || (!x.fighter && Peers(x, x.target) && (x.target.pos - x.pos).magnitude < x.range))) return; // un canon finit sa cible
             x.retarget = 0.8f + (float)rng.NextDouble() * 0.6f;
             x.target = null;
             float best = float.MaxValue;
@@ -218,8 +277,8 @@ namespace GalacticTactics.Core
             {
                 if (o.side == x.side || !o.Alive) continue;
                 float d = (o.pos - x.pos).magnitude;
-                if (x.type == UnitType.Intercepteur && !o.fighter) d += 18f; // chasse d'abord les chasseurs
-                if (o.attack <= 0) d += 30f;                                 // les vaisseaux sans arme en dernier
+                if (o.attack <= 0) d += 2000f;       // les vaisseaux sans arme en dernier
+                else if (!Peers(x, o)) d += 1000f;   // d'abord ceux de sa catégorie
                 if (d < best) { best = d; x.target = o; }
             }
         }
@@ -274,25 +333,33 @@ namespace GalacticTactics.Core
             if (x.reload > 0) return;
 
             inRange.Clear();
+            bool onlyPeers = OnlyPeers(x);
+            int peers = 0;
             foreach (var o in ships)
             {
                 if (o.side == x.side || !o.Alive) continue;
+                bool peer = Peers(x, o) || o == x.attackOrder;
+                if (!peer && onlyPeers) continue;
                 var to = o.pos - x.pos;
                 float d = Mathf.Max(0f, to.magnitude - o.length * 0.4f); // on tire sur la coque, pas sur son centre
                 if (d > x.range) continue;
                 if (x.fighter && d > 0.5f && (to.x * x.dir.x + to.y * x.dir.y) < 0.5f * to.magnitude) continue; // droit devant seulement
-                // D'abord sa cible, puis les plus proches, en préférant ceux qui sont déjà touchés.
-                inRange.Add((o == x.target ? -1f : d * (0.15f + 0.85f * o.hull / o.maxHull), o));
+                // D'abord sa cible, puis sa catégorie, puis les plus proches, en préférant ceux qui sont déjà touchés.
+                if (peer) peers++;
+                inRange.Add((o == x.target && peer ? -1f : d * (0.15f + 0.85f * o.hull / o.maxHull) + (peer ? 0f : 1000f), o));
             }
             if (inRange.Count == 0) return;
             x.reload += ReloadSeconds;
             if (inRange.Count > 1) inRange.Sort((a, b) => a.d.CompareTo(b.d));
 
             float each = x.attack * DamageScale * ReloadSeconds / x.guns;
+            int salvo = x.guns * x.Left; // tous les vaisseaux du groupe tirent
             bool focus = x.attackOrder != null && inRange[0].ship == x.attackOrder; // ordre : toute la salve sur la cible
-            for (int i = 0; i < x.guns; i++)
+            int others = inRange.Count - peers, nextPeer = 0, nextOther = 0;
+            for (int i = 0; i < salvo; i++)
             {
-                var o = focus ? x.attackOrder : inRange[i % Math.Min(inRange.Count, x.guns)].ship;
+                bool atPeer = others == 0 || (peers > 0 && rng.NextDouble() >= DefenseShare);
+                var o = focus ? x.attackOrder : atPeer ? inRange[nextPeer++ % peers].ship : inRange[peers + nextOther++ % others].ship;
                 o.damage += each * (0.8f + 0.4f * (float)rng.NextDouble());
                 shots.Add((x, o));
             }
@@ -359,11 +426,11 @@ namespace GalacticTactics.Core
         static bool Armed(EmpireData e, FleetData f) => f.Ships.Any(t => Equipment.Attack(e, t) > 0);
 
         /// <summary>Une flotte invisible en route passe sans être interceptée ; à l'arrêt, elle se bat.</summary>
-        static bool SlipsBy(EmpireData e, FleetData f) => f.IsMoving && Equipment.IsStealthy(e, f);
+        public static bool SlipsBy(EmpireData e, FleetData f) => f.IsMoving && Equipment.IsStealthy(e, f);
 
         /// <summary>
-        /// Première rencontre entre une flotte du joueur et une flotte d'un rival (null sinon). Les rivaux ne se battent pas
-        /// entre eux. Deux flottes sans arme s'ignorent.
+        /// Première rencontre entre une flotte du joueur et une flotte d'un rival (null sinon). Les combats
+        /// entre rivaux sont réglés par AiWar. Deux flottes sans arme s'ignorent.
         /// </summary>
         public static (FleetData player, FleetData enemy)? FindEncounter(GameState s)
         {
@@ -374,7 +441,7 @@ namespace GalacticTactics.Core
                 if (p.ownerId != s.playerEmpireId) continue;
                 foreach (var f in s.fleets)
                 {
-                    if (f.ownerId == s.playerEmpireId) continue;
+                    if (!Diplomacy.AtWar(s, f.ownerId, s.playerEmpireId)) continue;
                     float d = (f.Position - p.Position).magnitude;
                     if (d > best || (found != null && d >= best)) continue;
                     var e = s.Empire(f.ownerId);
@@ -391,6 +458,7 @@ namespace GalacticTactics.Core
         public BattleReport Apply(GameState s)
         {
             var report = new BattleReport { ours = Summary(0), theirs = Summary(1) };
+            if (s.fleets.Find(f => f.id == enemyFleetId) is { } rival) Diplomacy.OnBattle(s, rival.ownerId);
             int a = Count(0), b = Count(1);
             report.won = a > 0 && b == 0;
             report.draw = (a > 0) == (b > 0);
@@ -402,16 +470,17 @@ namespace GalacticTactics.Core
         List<(UnitType, int, int)> Summary(int side) =>
             ships.Where(x => x.side == side).GroupBy(x => x.type)
                  .OrderByDescending(g => GameConfig.Units[g.Key].Hull)
-                 .Select(g => (g.Key, g.Count(), g.Count(x => !x.Alive))).ToList();
+                 .Select(g => (g.Key, g.Sum(x => x.count), g.Sum(x => x.count - x.Left))).ToList();
 
         void Keep(GameState s, int fleetId, int side)
         {
             var f = s.fleets.Find(x => x.id == fleetId);
             if (f == null) return;
-            var alive = ships.Where(x => x.side == side && x.Alive).Select(x => x.type).ToList();
+            var alive = ships.Where(x => x.side == side && x.Alive).SelectMany(x => Enumerable.Repeat(x.type, x.Left)).ToList();
             if (alive.Count == 0) { s.fleets.Remove(f); return; }
             f.ships = alive;
             f.type = GameRules.Lead(f);
+            GameRules.TrimCargo(s, f); // les blindés des vaisseaux détruits sont perdus avec eux
         }
     }
 }

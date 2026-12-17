@@ -36,6 +36,15 @@ namespace GalacticTactics.EditorTools
             Application.isPlaying && GameApp.Instance != null && GameApp.Instance.State is { } s
             && s.empires.Any(e => e.id != s.playerEmpireId);
 
+        const string GroundPath = "Galactical Tactics/Debug/Lancer un débarquement";
+
+        /// <summary>Flotte chargée de blindés en orbite d'une capitale ennemie défendue : le combat terrestre démarre aussitôt.</summary>
+        [MenuItem(GroundPath)]
+        static void StartGroundBattle() => DebugTools.GroundBattleShots.SetupAssault(GameApp.Instance.State);
+
+        [MenuItem(GroundPath, true)]
+        static bool CanStartGroundBattle() => CanStartBattle();
+
         static void AddFleet(GameState s, int ownerId, Vector2 at)
         {
             var ships = new List<UnitType>();

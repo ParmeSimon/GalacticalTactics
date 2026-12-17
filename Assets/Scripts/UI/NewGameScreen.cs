@@ -122,7 +122,7 @@ namespace GalacticTactics.UI
             var v = UIKit.VLayout(panel, 14);
             v.padding = new RectOffset(34, 34, 30, 30);
 
-            // Tuiles : emblème au-dessus du nom (124 de haut ≈ 57 pt).
+            // Tuiles de 124 de haut (≈ 57 pt).
             var tiles = UIKit.Row(panel.transform, 124, UIMetrics.TouchGap);
             tiles.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = true;
             foreach (var race in RaceCatalog.All)
@@ -131,11 +131,15 @@ namespace GalacticTactics.UI
                 var r = race;
                 var (btn, frame) = FrameButton(tiles, () => { setup.playerRaceId = r.Id; Refresh(); });
                 UIKit.Size(btn, -1, -1, 1);
-                var tv = UIKit.VLayout(btn, 2, 0, TextAnchor.MiddleCenter);
-                tv.padding = new RectOffset(12, 12, 12, 10);
-                tv.childForceExpandWidth = true;
-                UIKit.Size(Img(btn.transform, UISkin.Sprite("emblem_" + r.Id)), 64);
-                var name = UISkin.Text(btn.transform, r.Name.ToUpperInvariant(), 30, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
+                // La tête du dirigeant, puis l'emblème au-dessus du nom.
+                UIKit.HLayout(btn, 10, 0, TextAnchor.MiddleCenter).padding = new RectOffset(18, 20, 14, 14);
+                UIKit.Size(Img(btn.transform, UISkin.Sprite("tete_" + r.Id), "Face"), 92, 92);
+                var side = UIKit.NewRect(btn.transform, "Side");
+                UIKit.Size(side, -1, -1, 1);
+                UIKit.VLayout(side, 2, 0, TextAnchor.MiddleCenter).childForceExpandWidth = true;
+                UIKit.Size(Img(side, UISkin.Sprite("emblem_" + r.Id)), 50);
+                var name = UISkin.Text(side, r.Name.ToUpperInvariant(), 26, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
+                name.horizontalOverflow = HorizontalWrapMode.Overflow;
                 UIKit.Size(name, 34);
                 raceItems.Add((r, btn, frame, name));
             }
@@ -153,31 +157,44 @@ namespace GalacticTactics.UI
             var h = UIKit.HLayout(row, 30, 0, TextAnchor.UpperLeft);
             h.childForceExpandHeight = true;
 
-            // Grand emblème avec halo.
-            var holder = UIKit.NewRect(row, "EmblemHolder");
-            UIKit.Size(holder, -1, 230);
-            var halo = Img(holder, ProceduralArt.Glow, "Halo");
-            halo.preserveAspect = false;
-            halo.color = new Color(r.Color.r, r.Color.g, r.Color.b, 0.35f);
-            UIKit.Place(halo.rectTransform, new Vector2(0.5f, 0.62f), Vector2.zero, new Vector2(420, 420));
-            var emblem = Img(holder, UISkin.Sprite("emblem_" + r.Id), "Emblem");
-            UIKit.Place(emblem.rectTransform, new Vector2(0.5f, 0.62f), Vector2.zero, new Vector2(220, 220));
+            Portrait(row, r);
 
             // Textes.
             var texts = UIKit.NewRect(row, "Texts");
             UIKit.Size(texts, -1, -1, 1);
             UIKit.VLayout(texts, 6);
             var nameColor = Color.Lerp(r.Color, Color.white, 0.35f);
-            UIKit.Size(UISkin.Text(texts, r.Name.ToUpperInvariant(), 54, nameColor, UISkin.FontTitle), 62);
-            UIKit.Size(UISkin.Text(texts, r.Tagline.ToUpperInvariant(), 26, UISkin.TextDim, UISkin.FontBold), 32);
+            var title = UIKit.Row(texts, 58, 12);
+            title.GetComponent<LayoutElement>().flexibleHeight = 0;
+            UIKit.Size(Img(title, UISkin.Sprite("emblem_" + r.Id), "Emblem"), -1, 54);
+            UIKit.Size(UISkin.Text(title, r.Name.ToUpperInvariant(), 48, nameColor, UISkin.FontTitle), -1, -1, 1);
+            UIKit.Size(UISkin.Text(texts, r.Tagline.ToUpperInvariant(), 26, UISkin.TextDim, UISkin.FontBold), 30);
             var d = Img(texts, UISkin.Sprite("divider"));
             d.preserveAspect = false;
             UIKit.Size(d, 18);
-            var lore = UISkin.Text(texts, r.Lore, 28, UISkin.TextSteel, UISkin.FontBody, TextAnchor.UpperLeft);
+            var lore = UISkin.Text(texts, r.Lore, 26, UISkin.TextSteel, UISkin.FontBody, TextAnchor.UpperLeft);
             lore.lineSpacing = 1.05f;
-            UIKit.Spacer(texts, 6);
             UIKit.Size(UISkin.Text(texts, "TRAITS", 26, StoneText, UISkin.FontTitle), 34);
-            foreach (var trait in r.Traits) Bullet(texts, trait, 28, UISkin.TextSteel);
+            foreach (var trait in r.Traits) Bullet(texts, trait, 26, UISkin.TextSteel);
+        }
+
+        /// <summary>Le dirigeant du peuple, fondu dans le panneau comme à l'écran de diplomatie, avec son nom dessous.</summary>
+        static void Portrait(Transform row, RaceDef r)
+        {
+            const float Size = 410;
+            var holder = UIKit.NewRect(row, "Portrait");
+            UIKit.Size(holder, -1, 340);
+            var face = UIKit.NewRect(holder, "Face").gameObject.AddComponent<FadedImage>();
+            face.raycastTarget = false;
+            var sprite = UISkin.Sprite("portrait_" + r.Id);
+            face.SetTexture(sprite != null ? sprite.texture : null, 0.16f, top: true);
+            UIKit.Place(face.rectTransform, new Vector2(0.5f, 1), new Vector2(0, 6), new Vector2(Size, Size));
+
+            var name = UISkin.Text(holder, DiplomacyDialogue.LeaderName(r.Id), 32, UISkin.TextWarm, UISkin.FontTitle, TextAnchor.MiddleCenter);
+            UIKit.Place(name.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 54), new Vector2(340, 40));
+            var title = UISkin.Text(holder, DiplomacyDialogue.LeaderTitle(r.Id), UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody, TextAnchor.MiddleCenter);
+            title.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIKit.Place(title.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 22), new Vector2(340, 30));
         }
 
         // ------------------------------------------------------------ difficulté
@@ -188,7 +205,7 @@ namespace GalacticTactics.UI
             holder.anchorMin = new Vector2(0, 1);
             holder.anchorMax = new Vector2(1, 1);
             holder.pivot = new Vector2(0.5f, 1);
-            holder.sizeDelta = new Vector2(0, 544);
+            holder.sizeDelta = new Vector2(0, 556);
             var panel = UISkin.Panel(holder, "DiffPanel");
             UIKit.Stretch(panel.rectTransform);
             var v = UIKit.VLayout(panel, 10);
@@ -226,7 +243,6 @@ namespace GalacticTactics.UI
                 diffItems.Add((d, btn, frame, name));
             }
 
-            UIKit.Spacer(panel.transform, 6);
             diffTagline = UISkin.Text(panel.transform, "", 30, UISkin.TextWarm, UISkin.FontBold, TextAnchor.MiddleCenter);
             UIKit.Size(diffTagline, 36);
             diffEffects = UIKit.NewRect(panel.transform, "Effects");

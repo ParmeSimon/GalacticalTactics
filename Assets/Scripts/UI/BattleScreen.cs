@@ -155,7 +155,7 @@ namespace GalacticTactics.UI
     }
 
     /// <summary>Fenêtre de bilan d'une bataille.</summary>
-    public static class BattleDialogs
+    public static partial class BattleDialogs
     {
         public static GameObject Result(Transform parent, BattleReport r, string enemyName, Action onClose)
         {
@@ -190,15 +190,20 @@ namespace GalacticTactics.UI
             return c;
         }
 
-        static void Losses(RectTransform cols, string name, Color color, List<(UnitType type, int count, int lost)> list)
+        static void Losses(RectTransform cols, string name, Color color, List<(UnitType type, int count, int lost)> list) =>
+            LossLines(Side(cols, name, color), list);
+
+        static void LossLines(RectTransform c, List<(UnitType type, int count, int lost)> list)
         {
-            var c = Side(cols, name, color);
-            foreach (var (type, count, lost) in list)
-            {
-                string loss = lost == 0 ? "aucune perte" : lost == count && count > 1 ? "tous perdus" : $"{lost} perdu{(lost > 1 ? "s" : "")}";
-                UIKit.Size(UISkin.Text(c, $"{count} × {GameConfig.Units[type].Name}  <color=#{UIKit.Hex(lost > 0 ? UIKit.Bad : UIKit.Good)}>{loss}</color>",
-                    UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody), 34);
-            }
+            foreach (var (type, count, lost) in list) LossLine(c, count, lost, GameConfig.Units[type].Name);
+        }
+
+        static void LossLine(RectTransform c, int count, int lost, string name, bool feminine = false)
+        {
+            string e = feminine ? "e" : "";
+            string loss = lost == 0 ? "aucune perte" : lost == count && count > 1 ? (feminine ? "toutes perdues" : "tous perdus") : $"{lost} perdu{e}{(lost > 1 ? "s" : "")}";
+            UIKit.Size(UISkin.Text(c, $"{count} × {name}  <color=#{UIKit.Hex(lost > 0 ? UIKit.Bad : UIKit.Good)}>{loss}</color>",
+                UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody), 34);
         }
     }
 }

@@ -92,6 +92,18 @@ namespace GalacticTactics.Core
         public List<float> pausedProgress = new();
         /// <summary>Équipement choisi pour chaque modèle de vaisseau ou de blindé.</summary>
         public List<UnitDesign> designs = new();
+
+        // ---- Diplomatie avec le joueur (rivaux seulement, voir Diplomacy) ----
+        /// <summary>Découvert par le joueur.</summary>
+        public bool met;
+        public Relation relation;      // guerre par défaut, comme dans les anciennes sauvegardes
+        public bool trade;             // accord commercial
+        public float opinion;          // -100 à 100
+        public double peaceSince;      // temps de jeu à la signature de la paix
+        public Treaty offer;           // accord proposé au joueur, en attente de réponse
+        public double offerUntil, offerAfter; // fin de cette proposition ; pas de nouvelle avant
+        public float distrust;         // minutes de jeu avant de refaire confiance au joueur qui l'a trahi (0 : pas de rancune)
+        public int betrayals;          // combien de fois le joueur l'a trahi
     }
 
     [Serializable]
@@ -107,6 +119,8 @@ namespace GalacticTactics.Core
         public bool moveToPoint;      // déplacement vers un point de l'espace (tx, ty) plutôt qu'une planète
         public float tx, ty;
         public int targetFleetId;     // flotte à rejoindre pour fusionner (0 si aucune : les identifiants commencent à 1)
+        /// <summary>Blindés embarqués (débarqués quand la flotte attaque une planète ennemie).</summary>
+        public List<UnitType> cargo = new();
 
         public Vector2 Position
         {
@@ -118,6 +132,7 @@ namespace GalacticTactics.Core
 
         public IEnumerable<UnitType> Ships => ships != null && ships.Count > 0 ? ships : new[] { type };
         public int Count => ships != null && ships.Count > 0 ? ships.Count : 1;
+        public int CargoCount => cargo?.Count ?? 0;
     }
 
     [Serializable]

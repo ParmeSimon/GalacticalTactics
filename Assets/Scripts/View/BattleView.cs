@@ -16,7 +16,8 @@ namespace GalacticTactics.View
         static readonly Vector3 Origin = new(0f, -3000f, 0f);
         const float Pitch = 62f, Fov = 38f;
         public const float IntroSeconds = 1.8f;
-        const int MaxTracers = 90, MaxBooms = 120;
+        const int MaxTracers = 160, MaxBooms = 160;
+        const float FighterScale = 1.6f; // chasseurs dessinés plus gros que nature : visibles sur un téléphone
 
         static readonly Color OurFire = new(0.5f, 0.85f, 1f), EnemyFire = new(1f, 0.5f, 0.3f);
 
@@ -33,7 +34,10 @@ namespace GalacticTactics.View
         {
             public BattleShip ship;
             public Transform root, hull;
-            public Transform bar, barFill;
+            public Transform bar;
+            public Transform barFill;
+            public TextMesh number;    // vaisseaux restants du groupe (null : vaisseau seul)
+            public int left;           // vaisseaux encore en vie au dernier affichage
             public SpriteRenderer ring;
             public LineRenderer order;
             public float roll;
@@ -106,7 +110,7 @@ namespace GalacticTactics.View
             // Chasseurs : petit modèle de la carte, à la couleur de leur camp (très petits et très nombreux).
             // Gros vaisseaux : leur vrai modèle ; ceux de l'ennemi sont teintés à sa couleur.
             var model = s.fighter
-                ? ShipModels.Spawn(ShipModels.MarkerFighter, hull, s.length, tint, Layer, 10)
+                ? ShipModels.Spawn(ShipModels.MarkerFighter, hull, s.length * FighterScale, tint, Layer, 10)
                 : ShipModels.Spawn("vaisseau_" + def.Icon, hull, s.length, s.side == 0 ? null : tint, Layer, 10, s.side == 0 ? shipSkin : null);
             if (model == null)
             {
@@ -115,7 +119,7 @@ namespace GalacticTactics.View
                 sr.transform.localScale = Vector3.one * s.length;
             }
 
-            var v = new ShipVis { ship = s, root = root, hull = hull };
+            var v = new ShipVis { ship = s, root = root, hull = hull, left = s.count };
             root.localPosition = Ground(s.pos);
 
             if (s.fighter)
@@ -138,11 +142,7 @@ namespace GalacticTactics.View
             glow.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             glow.transform.localScale = Vector3.one * Mathf.Max(1f, s.length * 0.35f);
 
-            // Barre de vie.
-            v.bar = New("Bar", root);
-            float w = BarWidth(s);
-            Bar("Back", v.bar, w + 0.12f, 0.34f, new Color(0, 0, 0, 0.7f), 30, -0.06f);
-            v.barFill = Bar("Fill", v.bar, w, 0.22f, s.side == 0 ? new Color(0.45f, 0.95f, 0.55f) : new Color(1f, 0.4f, 0.35f), 31, 0f);
+            AddBar(v);
 
             if (s.side == 0)
             {
@@ -155,7 +155,32 @@ namespace GalacticTactics.View
             return v;
         }
 
-        static float BarWidth(BattleShip s) => Mathf.Clamp(s.length * 0.7f, 1.8f, 6f);
+        /// <summary>Une barre de vie (gros vaisseaux seulement) ; pour un groupe, le nombre de vaisseaux restants est écrit à côté.</summary>
+        static void AddBar(ShipVis v)
+        {
+            var s = v.ship;
+            v.bar = New("Bar", v.root);
+            float w = BarWidth(s);
+            var color = s.side == 0 ? new Color(0.45f, 0.95f, 0.55f) : new Color(1f, 0.4f, 0.35f);
+            Bar("Back", v.bar, w + 0.12f, 0.34f, new Color(0, 0, 0, 0.7f), 30, -0.06f);
+            v.barFill = Bar("Fill", v.bar, w, 0.22f, color, 31, 0f);
+            if (s.count < 2) return;
+            var text = New("Count", v.bar).gameObject.AddComponent<TextMesh>();
+            text.font = UI.UISkin.FontBold;
+            text.fontSize = 48;
+            text.characterSize = 0.26f;
+            text.anchor = TextAnchor.MiddleRight;
+            text.color = Color.Lerp(color, Color.white, 0.5f);
+            text.text = s.count.ToString();
+            text.transform.localPosition = new Vector3(-0.15f, 0, 0);
+            var r = text.GetComponent<MeshRenderer>();
+            r.sharedMaterial = text.font.material;
+            r.sortingOrder = 32;
+            v.number = text;
+        }
+
+        /// <summary>Toujours plus étroite que la place du vaisseau dans la ligne : les barres voisines ne se touchent pas.</summary>
+        static float BarWidth(BattleShip s) => s.length * 0.5f + (s.count > 1 ? 0.2f : 0.9f);
 
         static Transform Bar(string name, Transform parent, float width, float height, Color color, int order, float x)
         {
@@ -180,6 +205,7 @@ namespace GalacticTactics.View
                     ships.RemoveAt(i);
                     continue;
                 }
+                for (int left = s.Left; v.left > left; v.left--) LoseOne(v); // le groupe a perdu un vaisseau
                 v.root.localPosition = Vector3.Lerp(v.root.localPosition, Ground(s.pos), k);
 
                 var fwd = new Vector3(s.dir.x, 0, s.dir.y);
@@ -192,8 +218,8 @@ namespace GalacticTactics.View
                 if (v.bar == null) continue;
                 float w = BarWidth(s);
                 v.bar.rotation = Cam.transform.rotation;
-                v.bar.localPosition = new Vector3(0, 1.2f, s.length * 0.35f + 0.9f) - v.bar.localRotation * new Vector3(w * 0.5f, 0, 0);
-                v.barFill.localScale = new Vector3(w * Mathf.Clamp01(s.hull / s.maxHull), 0.22f, 1f);
+                v.bar.localPosition = new Vector3(0, 1.2f, s.length * 0.35f + 0.9f) - v.bar.localRotation * new Vector3(w * 0.5f - (s.count > 1 ? 0.4f : 0f), 0, 0); // barre et nombre centrés ensemble
+                v.barFill.localScale = new Vector3(w * s.Health(s.Left - 1), 0.22f, 1f); // celle du vaisseau qui encaisse
             }
         }
 
@@ -248,6 +274,16 @@ namespace GalacticTactics.View
             var n = new Tracer { line = Line("Shot", 20, 0.1f) };
             tracers.Add(n);
             return n;
+        }
+
+        /// <summary>Un vaisseau du groupe est détruit : une explosion à côté de ceux qui restent.</summary>
+        void LoseOne(ShipVis v)
+        {
+            float len = v.ship.length;
+            var at = v.root.localPosition + new Vector3(Random.Range(-0.5f, 0.5f), 0, Random.Range(-0.5f, 0.5f)) * len;
+            var color = v.ship.side == 1 && explosionSkin != null ? explosionSkin.Primary : new Color(1f, 0.75f, 0.4f);
+            if (v.number != null) v.number.text = (v.left - 1).ToString();
+            AddBoom(at, 0f, 0.35f + len * 0.04f, len * 0.4f, len * 1.3f + 0.8f, color);
         }
 
         void Explode(ShipVis v)

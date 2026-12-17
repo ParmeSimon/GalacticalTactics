@@ -36,6 +36,7 @@ namespace GalacticTactics.Core
         public int AiStartFighters = 5;
         public int AiMaxColonShips = 2;             // vaisseaux colons en service à la fois
         public float AiThinkSeconds = 5f;           // délai entre deux décisions (plus court = plus réactive)
+        public float AiPeaceMinutes = 25f;          // trêve : aucun rival n'attaque les planètes du joueur avant (minutes de jeu)
 
         /// <summary>Longueur maximale d'une ligne d'effet : une seule ligne sur l'écran d'un téléphone.</summary>
         public const int EffectMaxChars = 36;
@@ -88,7 +89,7 @@ namespace GalacticTactics.Core
             {
                 Level = Difficulty.Facile, Name = "Facile", Tagline = "Pour découvrir la galaxie.",
                 StartPlanets = 2, StartMoney = 250000, StartArmored = 4, StartDestroyers = 2, StartFighters = 10, PlayerIncome = 1.25f,
-                AiIncome = 0.8f, AiMaxColonShips = 1, AiThinkSeconds = 10f,
+                AiIncome = 0.8f, AiMaxColonShips = 1, AiThinkSeconds = 10f, AiPeaceMinutes = 45f,
             },
             new DifficultyDef
             {
@@ -98,13 +99,13 @@ namespace GalacticTactics.Core
             {
                 Level = Difficulty.Difficile, Name = "Difficile", Tagline = "Pour les stratèges confirmés.",
                 Town = StartTown.Reduite, StartMoney = 100000, StartArmored = 1, StartDestroyers = 0, StartFighters = 5,
-                AiIncome = 1.25f, AiStartMoney = 200000, AiStartColonShips = 2, AiMaxColonShips = 3, AiStartFighters = 10,
+                AiIncome = 1.25f, AiStartMoney = 200000, AiStartColonShips = 2, AiMaxColonShips = 3, AiStartFighters = 10, AiPeaceMinutes = 15f,
             },
             new DifficultyDef
             {
                 Level = Difficulty.Cauchemar, Name = "Cauchemar", Tagline = "Toute la galaxie contre vous.",
                 Town = StartTown.Vide, StartMoney = 80000, StartArmored = 0, StartColonShip = false, StartDestroyers = 0, StartFighters = 0,
-                AiIncome = 1.5f, AiStartMoney = 250000, AiStartColonShips = 2, AiMaxColonShips = 3, AiThinkSeconds = 3f,
+                AiIncome = 1.5f, AiStartMoney = 250000, AiStartColonShips = 2, AiMaxColonShips = 3, AiThinkSeconds = 3f, AiPeaceMinutes = 10f,
                 AiStartDestroyers = 2, AiStartFighters = 10,
             },
         };

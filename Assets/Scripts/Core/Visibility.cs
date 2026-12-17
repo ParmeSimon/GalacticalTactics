@@ -43,7 +43,7 @@ namespace GalacticTactics.Core
             int ownedHash = 17;
             foreach (var st in s.stars)
             {
-                if (st.ownerId != pid) continue;
+                if (st.ownerId != pid && s.Empire(st.ownerId) is not { relation: Relation.Alliance }) continue; // les alliés partagent leurs radars
                 sources.Add((st.Position, GameConfig.Radar(s, st)));
                 ownedHash = ownedHash * 31 + st.id;
             }
@@ -69,11 +69,16 @@ namespace GalacticTactics.Core
                 }
             }
 
+            // Premier contact : une planète connue ou une flotte repérée appartient à un rival.
+            foreach (var st in s.stars)
+                if (st.IsOwned && st.ownerId != pid && known.Contains(st.id)) Diplomacy.Meet(s, s.Empire(st.ownerId), events);
+
             // Vaisseaux
             foreach (var f in s.fleets)
             {
                 // Une flotte entièrement équipée de modules d'invisibilité échappe aux radars.
                 bool vis = f.ownerId == pid || (InRadar(f.Position) && !Equipment.IsStealthy(s.Empire(f.ownerId), f));
+                if (vis) Diplomacy.Meet(s, s.Empire(f.ownerId), events);
                 if (vis && visibleFleets.Add(f.id) && f.ownerId != pid && events != null)
                     events.Add($"Vaisseau {s.Empire(f.ownerId).name} détecté près de {NearestOwned(f.Position)}.");
                 else if (!vis) visibleFleets.Remove(f.id);

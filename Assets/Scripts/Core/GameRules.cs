@@ -16,18 +16,21 @@ namespace GalacticTactics.Core
 
         // ---------------- Économie (par minute) ----------------
 
-        /// <summary>Revenu brut d'une planète : impôts payés par les habitants + bâtiments.</summary>
+        /// <summary>Revenu brut d'une planète : impôts payés par les habitants + bâtiments (race du propriétaire comprise).</summary>
         public static double PlanetIncomePerMin(StarData st) => Population.TaxIncomePerMin(st) + BuildingIncomePerMin(st);
 
+        /// <summary>Commerce : un pourcentage des impôts perçus sur la planète, selon le rendement des bâtiments.</summary>
         public static double BuildingIncomePerMin(StarData st)
         {
-            double g = 0;
-            foreach (var b in st.buildings) g += GameConfig.Buildings[b].IncomePerMin;
-            return g * Population.Stats(st).Efficiency;
+            double percent = 0;
+            foreach (var b in st.buildings) percent += GameConfig.Buildings[b].IncomePercent;
+            if (percent <= 0) return 0;
+            // Les impôts comptent déjà le bonus de revenus de la race.
+            return Population.TaxIncomePerMin(st) * percent / 100.0 * Population.Stats(st).Efficiency * RaceCatalog.OfOwner(st).BusinessMultiplier;
         }
 
         public static double GrossPerMin(GameState s, EmpireData e) =>
-            Colonies(s, e.id).Sum(PlanetIncomePerMin) * RaceCatalog.Get(e.raceId).IncomeMultiplier * DifficultyIncome(s, e);
+            Colonies(s, e.id).Sum(PlanetIncomePerMin) * Diplomacy.TradeMultiplier(s, e) * DifficultyIncome(s, e);
 
         /// <summary>Multiplicateur de revenus de la difficulté : bonus du joueur ou des rivaux.</summary>
         public static double DifficultyIncome(GameState s, EmpireData e)
@@ -50,17 +53,22 @@ namespace GalacticTactics.Core
         public static Lane LaneOf(ProductionItem item) => LaneOf(item.unit);
 
         /// <summary>
-        /// € par minute que la planète peut consacrer à cette chaîne : fabrication de la planète, nombre de
-        /// chantiers ou d'usines, robotique (+25 %) et la recherche industrielle (x2 à x4).
+        /// € par minute que la planète peut consacrer à cette chaîne : somme de ses chantiers ou de ses
+        /// usines, fabrication de la planète et rendement (employés et énergie disponibles).
         /// </summary>
         public static double Capacity(StarData st, Lane lane)
         {
-            double perMin = lane == Lane.Vaisseaux
-                ? GameConfig.ShipyardPerMin * st.CountOf(BuildingType.ChantierSpatial)
-                : GameConfig.TankFactoryPerMin * st.CountOf(BuildingType.UsineBlindes);
-            float research = Research.ProductionMultiplier(st.ownerId) * Research.FactoryMultiplier(st.ownerId);
-            return perMin * Mathf.Max(1, st.fabrication) / 100.0 * research;
+            double perMin = 0;
+            foreach (var b in st.buildings) perMin += PerMin(GameConfig.Buildings[b], lane);
+            if (perMin <= 0) return 0;
+            return perMin * Mathf.Max(1, st.fabrication) / 100.0 * Population.Stats(st).Efficiency;
         }
+
+        /// <summary>Production de ce bâtiment sur cette chaîne, en € par minute (0 si ce n'est pas une de ses usines).</summary>
+        public static double PerMin(BuildingDef def, Lane lane) => lane == Lane.Vaisseaux ? def.ShipsPerMin : def.TanksPerMin;
+
+        /// <summary>La planète a un chantier spatial (ou une usine de blindés), quelle que soit sa version.</summary>
+        public static bool HasFactory(StarData st, Lane lane) => st.buildings.Exists(b => PerMin(GameConfig.Buildings[b], lane) > 0);
 
         /// <summary>Durée (secondes de jeu) pour dépenser cette somme sur cette chaîne de la planète.</summary>
         public static float BuildSeconds(StarData st, double euros, Lane lane)
@@ -72,7 +80,7 @@ namespace GalacticTactics.Core
         public static float SecondsLeft(StarData st, ProductionItem item) =>
             item.isBuilding ? item.total - item.progress : BuildSeconds(st, item.total - item.progress, LaneOf(item));
 
-        /// <summary>Centre d'une nouvelle colonie : 10 minutes, gratuit.</summary>
+        /// <summary>Centre d'une nouvelle colonie : 5 minutes, gratuit.</summary>
         public static bool IsColonyCentre(ProductionItem item) => item.isBuilding && item.building == BuildingType.CentreColonie;
 
         /// <summary>Vrai pour une commande qui avance : tous les bâtiments en même temps, la première unité de sa chaîne.</summary>
@@ -104,17 +112,139 @@ namespace GalacticTactics.Core
             st.garrison?.Clear();
         }
 
+        /// <summary>Retire un blindé de ce modèle de la garnison (faux s'il n'y en a pas).</summary>
+        public static bool RemoveGround(StarData st, UnitType t)
+        {
+            var all = GroundUnits(st).ToList();
+            if (!all.Remove(t)) return false;
+            ClearGround(st);
+            foreach (var x in all) AddGround(st, x);
+            return true;
+        }
+
+        /// <summary>Remplace la garnison par ces blindés.</summary>
+        public static void SetGround(StarData st, IEnumerable<UnitType> units)
+        {
+            var list = units.ToList();
+            ClearGround(st);
+            foreach (var x in list) AddGround(st, x);
+        }
+
         /// <summary>Garnison lisible : « 2 chars lourds, 3 blindés légers ».</summary>
-        public static string GroundComposition(StarData st)
+        public static string GroundComposition(StarData st) => GroundComposition(GroundUnits(st));
+
+        public static string GroundComposition(IEnumerable<UnitType> units)
         {
             var parts = new List<string>();
-            foreach (var g in GroundUnits(st).GroupBy(t => t))
+            foreach (var g in units.GroupBy(t => t).OrderByDescending(g => GameConfig.Units[g.Key].Hull))
             {
                 var name = GameConfig.Units[g.Key].Name.ToLowerInvariant();
                 int n = g.Count();
                 parts.Add(n > 1 ? $"{n} {name.Replace(" ", "s ")}s" : $"1 {name}");
             }
             return parts.Count > 0 ? string.Join(", ", parts) : "aucun blindé";
+        }
+
+        // ---------------- Blindés embarqués ----------------
+
+        /// <summary>Places libres dans les soutes de la flotte.</summary>
+        public static int FreeCargo(GameState s, FleetData f) =>
+            Math.Max(0, Equipment.Capacity(s.Empire(f.ownerId), f) - f.CargoCount);
+
+        /// <summary>Planète de l'empire où la flotte est en orbite (null sinon) : on y embarque et débarque les blindés.</summary>
+        public static StarData HomeOrbit(GameState s, FleetData f)
+        {
+            if (f.IsMoving) return null;
+            var st = s.Star(f.starId);
+            return st != null && st.ownerId == f.ownerId ? st : null;
+        }
+
+        /// <summary>
+        /// Embarque des blindés de la garnison (les plus solides d'abord) jusqu'à remplir les soutes.
+        /// Renvoie le nombre embarqué (au plus max).
+        /// </summary>
+        public static int Embark(GameState s, FleetData f, int max = int.MaxValue)
+        {
+            var st = HomeOrbit(s, f);
+            if (st == null) return 0;
+            int free = Math.Min(max, FreeCargo(s, f));
+            if (free <= 0) return 0;
+            var all = GroundUnits(st).ToList();
+            var taken = all.OrderByDescending(t => GameConfig.Units[t].Hull).Take(free).ToList();
+            foreach (var t in taken) all.Remove(t);
+            SetGround(st, all);
+            f.cargo ??= new List<UnitType>();
+            f.cargo.AddRange(taken);
+            return taken.Count;
+        }
+
+        /// <summary>Débarque tous les blindés de la flotte dans la garnison de la planète. Renvoie le nombre débarqué.</summary>
+        public static int Disembark(GameState s, FleetData f)
+        {
+            var st = HomeOrbit(s, f);
+            if (st == null || f.CargoCount == 0) return 0;
+            int n = f.cargo.Count;
+            foreach (var t in f.cargo) AddGround(st, t);
+            f.cargo.Clear();
+            return n;
+        }
+
+        /// <summary>Après des pertes : les blindés qui n'ont plus de place dans les soutes sont perdus avec leur vaisseau.</summary>
+        public static void TrimCargo(GameState s, FleetData f)
+        {
+            if (f.cargo == null) return;
+            int cap = Equipment.Capacity(s.Empire(f.ownerId), f);
+            if (f.cargo.Count > cap) f.cargo.RemoveRange(cap, f.cargo.Count - cap);
+        }
+
+        // ---------------- Conquête ----------------
+
+        /// <summary>Stations de défense de la planète.</summary>
+        public static int Stations(StarData st) => st.CountOf(BuildingType.StationDefense);
+
+        /// <summary>La planète a des défenses au sol : il faudra un combat terrestre pour la prendre.</summary>
+        public static bool HasDefenses(StarData st) => st.armored > 0 || Stations(st) > 0;
+
+        /// <summary>
+        /// Première flotte du joueur en orbite d'une planète ennemie avec des blindés à bord (null sinon) :
+        /// elle l'attaque. Sans blindé, une flotte ne peut pas prendre une planète.
+        /// </summary>
+        public static (FleetData fleet, StarData star)? FindAssault(GameState s)
+        {
+            foreach (var f in s.fleets)
+            {
+                if (f.ownerId != s.playerEmpireId || f.IsMoving || f.CargoCount == 0) continue;
+                var st = s.Star(f.starId);
+                if (st != null && st.IsOwned && Diplomacy.AtWar(s, st.ownerId, f.ownerId)) return (f, st);
+            }
+            return null;
+        }
+
+        /// <summary>Première flotte d'un rival en orbite d'une planète du joueur avec des blindés à bord (null sinon) : elle débarque.</summary>
+        public static (FleetData fleet, StarData star)? FindInvasion(GameState s)
+        {
+            foreach (var f in s.fleets)
+            {
+                if (f.ownerId == s.playerEmpireId || f.IsMoving || f.CargoCount == 0) continue;
+                var st = s.Star(f.starId);
+                if (st != null && st.ownerId == s.playerEmpireId && Diplomacy.AtWar(s, f.ownerId, st.ownerId)) return (f, st);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// La planète change de camp : les blindés vainqueurs forment sa garnison, les commandes de l'ancien
+        /// propriétaire sont perdues (sauf un centre de colonie en construction), le moral chute.
+        /// La capitale d'un empire reste marquée comme telle sur la carte (son type de sol en dépend).
+        /// </summary>
+        public static void Conquer(GameState s, StarData st, int ownerId, IEnumerable<UnitType> garrison)
+        {
+            Diplomacy.OnConquest(s, st.ownerId, ownerId);
+            st.ownerId = ownerId;
+            st.queue.RemoveAll(q => !IsColonyCentre(q));
+            SetGround(st, garrison);
+            st.morale = Math.Min(st.morale, 30f);
+            st.taxLevel = Population.TaxDefault;
         }
 
         // ---------------- Production ----------------
@@ -181,7 +311,7 @@ namespace GalacticTactics.Core
             var def = GameConfig.Units[u];
             if (e == null) { reason = "Planète non colonisée"; return false; }
             if (!Research.IsUnlocked(e, u)) { reason = "Recherche : " + Research.TechFor(u).Name; return false; }
-            if (!star.Has(def.RequiredBuilding))
+            if (!HasFactory(star, LaneOf(u)))
             {
                 reason = "Nécessite : " + GameConfig.Buildings[def.RequiredBuilding].Name;
                 return false;
@@ -250,6 +380,8 @@ namespace GalacticTactics.Core
         // ---------------- Radar (amélioration commune à tout l'empire) ----------------
 
         public static RadarDef CurrentRadar(EmpireData e) => GameConfig.Radars[e.radarLevel];
+        /// <summary>Portée réelle d'un niveau de radar pour cet empire (selon sa race).</summary>
+        public static float RadarRange(EmpireData e, RadarDef radar) => radar.Range * RaceCatalog.Of(e).RadarMultiplier;
         public static RadarDef NextRadar(EmpireData e) =>
             e.radarLevel + 1 < GameConfig.Radars.Length ? GameConfig.Radars[e.radarLevel + 1] : null;
 
@@ -319,6 +451,11 @@ namespace GalacticTactics.Core
         {
             EnsureShips(into);
             into.ships.AddRange(f.Ships);
+            if (f.CargoCount > 0)
+            {
+                into.cargo ??= new List<UnitType>();
+                into.cargo.AddRange(f.cargo);
+            }
             into.type = Lead(into);
             s.fleets.Remove(f);
             // Ceux qui rejoignaient la flotte absorbée suivent maintenant la flotte fusionnée.
@@ -436,6 +573,7 @@ namespace GalacticTactics.Core
                 else if (d.IsFighter) c++;
                 else v++;
             }
+            b += f.CargoCount; // blindés embarqués
             var parts = new List<string>();
             if (v > 0) parts.Add(v + "V");
             if (c > 0) parts.Add(c + "C");
@@ -491,7 +629,7 @@ namespace GalacticTactics.Core
                 e.radarLevel++;
                 e.radarUpgrading = false;
                 e.radarProgress = 0;
-                if (e.isPlayer) events.Add($"{next.Name} opérationnel : portée {next.Range:0} sur toutes vos planètes.");
+                if (e.isPlayer) events.Add($"{next.Name} opérationnel : portée {RadarRange(e, next):0} sur toutes vos planètes.");
             }
 
             // Production : sur chaque planète, la première commande de chaque chaîne (bâtiments, vaisseaux,
@@ -524,6 +662,8 @@ namespace GalacticTactics.Core
 
             // Habitants et moral.
             Population.Tick(s, dt, events);
+
+            Diplomacy.Tick(s, dt, events);
 
             // Déplacements.
             foreach (var f in s.fleets.ToList())
@@ -568,6 +708,9 @@ namespace GalacticTactics.Core
                 f.targetStarId = -1;
                 OnArrival(s, f, target, events);
             }
+
+            // Guerres entre rivaux : une fois par seconde de jeu (celles du joueur passent par l'interface).
+            if (Math.Floor(s.gameTime) > Math.Floor(s.gameTime - dt)) AiWar.Tick(s, events);
 
             // Économie continue.
             foreach (var e in s.empires) e.money += NetPerMin(s, e) / 60.0 * dt;

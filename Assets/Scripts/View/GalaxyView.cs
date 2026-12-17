@@ -28,7 +28,7 @@ namespace GalacticTactics.View
             public GameObject root;     // position de la flotte
             public Transform model;     // marqueur (3D, ou sprite de secours) : orientation et rotation sur lui-même
             public string marker;       // marqueur affiché : vaisseau ou chasseur
-            public LineRenderer line;
+            public RouteArrow route;   // flèche vers la destination (flottes du joueur)
             public Vector3 current;
             public bool placed;
             public float spinPhase;
@@ -236,7 +236,7 @@ namespace GalacticTactics.View
         Material CreateRadarLayer(string name, int order)
         {
             // Quad couvrant la carte + la plus grande portée : un cercle au bord de la carte n'est jamais coupé.
-            float m = GameConfig.Radars[GameConfig.Radars.Length - 1].Range + 2f;
+            float m = GameRules.RadarRange(state.Player, GameConfig.Radars[GameConfig.Radars.Length - 1]) + 2f;
             float x0 = -m, y0 = -m, x1 = state.width + m, y1 = state.height + m;
             var mesh = new Mesh { name = "RadarQuad" };
             mesh.vertices = new[] { new Vector3(x0, y0), new Vector3(x1, y0), new Vector3(x0, y1), new Vector3(x1, y1) };
@@ -355,18 +355,8 @@ namespace GalacticTactics.View
                 go.transform.SetParent(transform, false);
                 var ec = state.Empire(f.ownerId).color;
 
-                var lineGo = new GameObject("Route");
-                lineGo.transform.SetParent(go.transform, false);
-                var line = lineGo.AddComponent<LineRenderer>();
-                line.sharedMaterial = ProceduralArt.SpriteMaterial;
-                line.positionCount = 2;
-                line.widthMultiplier = 0.1f;
-                line.useWorldSpace = true;
-                line.sortingOrder = 5;
-                line.startColor = new Color(ec.r, ec.g, ec.b, 0.8f);
-                line.endColor = new Color(ec.r, ec.g, ec.b, 0.15f);
-
-                var fv = new FleetVis { root = go, line = line, spinPhase = Random.value * 360f };
+                var route = RouteArrow.Create(go.transform, ec, 5);
+                var fv = new FleetVis { root = go, route = route, spinPhase = Random.value * 360f };
                 BuildMarker(fv, f);
                 fleets[f.id] = fv;
             }
@@ -531,12 +521,15 @@ namespace GalacticTactics.View
 
                 var dest = GameRules.Destination(state, f);
                 bool showRoute = dest.HasValue && f.ownerId == state.playerEmpireId;
-                fv.line.enabled = showRoute;
                 if (showRoute)
                 {
-                    fv.line.SetPosition(0, transform.TransformPoint(fv.current));
-                    fv.line.SetPosition(1, transform.TransformPoint(new Vector3(dest.Value.x, dest.Value.y, 0)));
+                    // Du nez du vaisseau au bord de la planète visée (ou au point exact, dans l'espace).
+                    var aimed = f.moveToPoint || f.targetFleetId > 0 ? null : state.Star(f.targetStarId);
+                    float endGap = aimed != null ? 0.75f * aimed.scale : f.moveToPoint ? 0f : MarkerSize * 0.6f;
+                    fv.route.Show(transform.TransformPoint(fv.current), transform.TransformPoint(dest.Value),
+                        fv.marker == ShipModels.MarkerFighter ? FighterMarkerSize : MarkerSize, endGap, cam.orthographicSize);
                 }
+                else fv.route.Hide();
 
                 if (f.id == selectedFleetId)
                 {

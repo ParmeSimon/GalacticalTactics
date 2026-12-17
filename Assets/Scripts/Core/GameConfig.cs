@@ -9,7 +9,9 @@ namespace GalacticTactics.Core
         CentreColonie, Maisons, Restaurant, Hopital, PostePolice, CasernePompiers, Parc,
         CentraleSolaire, CentraleNucleaire, CentreAffaires, ChantierSpatial, UsineBlindes, BouclierPlanetaire,
         RechercheBatiments, RechercheVaisseaux, RechercheBlindes, Immeubles, FermeHydroponique, CentraleFusion, Stade,
-        GrandeMaison, CantinePublique,
+        GrandeMaison, CantinePublique, StationDefense,
+        QuartierAffaires, PlaceBoursiere, ChantierModulaire, ChantierAutomatise, ChantierNano,
+        UsineMontage, UsineRobotisee, UsineNano,
     }
     // Valeurs fixes (sauvegardes) : 2 et 3 reprennent l'ancienne frégate et l'ancien croiseur.
     public enum UnitType
@@ -26,7 +28,12 @@ namespace GalacticTactics.Core
         public string Name;
         public string Description;
         public long Cost;
-        public long IncomePerMin;
+        /// <summary>Commerce : revenu en % des impôts perçus sur la planète (les bâtiments s'additionnent).</summary>
+        public float IncomePercent;
+        /// <summary>Commerce : poids dans la baisse de moral de la planète, qui s'aggrave à chaque centre (voir Population.CommerceMorale).</summary>
+        public float CommerceWeight;
+        /// <summary>Usines : € par minute de production de vaisseaux ou de blindés (à fabrication 100 %).</summary>
+        public double ShipsPerMin, TanksPerMin;
         public float BuildSeconds; // à fabrication 100 %
         /// <summary>Un seul exemplaire par planète (sinon on peut en construire plusieurs).</summary>
         public bool Unique = true;
@@ -107,11 +114,12 @@ namespace GalacticTactics.Core
         // planète : deux fois plus vite, mais deux fois plus de dépense par minute. Sans argent, tout s'arrête.
         /// <summary>Bâtiments : payés en entier à la pose, puis construits en ce temps fixe, tous en même temps.</summary>
         public const float BuildingSeconds = 30f;
-        /// <summary>Centre d'une nouvelle colonie : 10 minutes, gratuit ; les colons s'installent à la fin.</summary>
-        public const float ColonyCentreSeconds = 600f;
-        /// <summary>Par chantier spatial (vaisseaux).</summary>
+        /// <summary>Centre d'une nouvelle colonie : 5 minutes, gratuit ; les colons s'installent à la fin.</summary>
+        public const float ColonyCentreSeconds = 300f;
+        // Versions améliorées (recherche) : chacune produit 2 fois plus que la précédente pour 1,5 fois plus d'employés.
+        /// <summary>Par chantier spatial de base (vaisseaux).</summary>
         public const double ShipyardPerMin = 5000;
-        /// <summary>Par usine de blindés.</summary>
+        /// <summary>Par usine de blindés de base.</summary>
         public const double TankFactoryPerMin = 3000;
 
         static GameConfig()
@@ -159,7 +167,7 @@ namespace GalacticTactics.Core
                 if (gap <= 0) break;
             }
             if (gap == float.MaxValue) return RadarShipMin;
-            return Mathf.Lerp(RadarShip, RadarShipMin, Mathf.Max(0f, gap) / RadarShipFalloff);
+            return Mathf.Lerp(RadarShip, RadarShipMin, Mathf.Max(0f, gap) / RadarShipFalloff) * RaceCatalog.Of(s.Empire(ownerId)).RadarMultiplier;
         }
 
         public static float ShipRadar(GameState s, FleetData f) => ShipRadar(s, f.ownerId, f.Position);
@@ -173,7 +181,7 @@ namespace GalacticTactics.Core
         {
             var e = s.Empire(st.ownerId);
             // Pas de radar tant que le centre de colonie n'est pas terminé.
-            return e == null || !st.Has(BuildingType.CentreColonie) ? 0f : Radars[Mathf.Clamp(e.radarLevel, 0, Radars.Length - 1)].Range;
+            return e == null || !st.Has(BuildingType.CentreColonie) ? 0f : Radars[Mathf.Clamp(e.radarLevel, 0, Radars.Length - 1)].Range * RaceCatalog.Of(e).RadarMultiplier;
         }
 
         public static readonly Dictionary<BuildingType, BuildingDef> Buildings = new()
@@ -189,7 +197,8 @@ namespace GalacticTactics.Core
 
             // ---- Infrastructures : les besoins des habitants ----
             // Peu de gestion : avec le centre (2 M), un seul bâtiment de chaque besoin suffit à une planète normale (10 M).
-            // Les versions débloquées par la recherche couvrent les plus grandes (jusqu'à 21 M) avec un seul bâtiment aussi.
+            // Les versions débloquées par la recherche couvrent les plus grandes (jusqu'à 21 M) avec un seul bâtiment aussi :
+            // chacune produit 2 fois plus que la précédente, pour 1,5 fois plus d'employés.
             [BuildingType.Maisons] = new BuildingDef
             {
                 Type = BuildingType.Maisons, Name = "Maisons", Sprite = "maisons", Unique = false, Infrastructure = true,
@@ -229,8 +238,8 @@ namespace GalacticTactics.Core
             [BuildingType.CentraleSolaire] = new BuildingDef
             {
                 Type = BuildingType.CentraleSolaire, Name = "Centrale solaire", Sprite = "solaire", Unique = false, Infrastructure = true,
-                Description = "Énergie : +20", Cost = 15000, BuildSeconds = 40,
-                Workers = 20_000, Energy = 20,
+                Description = "Énergie : +30", Cost = 15000, BuildSeconds = 40,
+                Workers = 40_000, Energy = 30,
             },
             [BuildingType.CentraleNucleaire] = new BuildingDef
             {
@@ -243,26 +252,26 @@ namespace GalacticTactics.Core
             [BuildingType.GrandeMaison] = new BuildingDef
             {
                 Type = BuildingType.GrandeMaison, Name = "Grande maison", Sprite = "maisons", Unique = false, Infrastructure = true,
-                Description = "Logement : 14 M hab.", Cost = 18000, BuildSeconds = 40,
-                Workers = 15_000, Energy = -2, Housing = 14_000_000,
+                Description = "Logement : 16 M hab.", Cost = 18000, BuildSeconds = 40,
+                Workers = 15_000, Energy = -2, Housing = 16_000_000,
             },
             [BuildingType.CantinePublique] = new BuildingDef
             {
                 Type = BuildingType.CantinePublique, Name = "Cantine publique", Sprite = "restaurant", Unique = false, Infrastructure = true,
-                Description = "Nourriture : 14 M hab.", Cost = 20000, BuildSeconds = 40,
-                Workers = 50_000, Energy = -3, Food = 14_000_000,
+                Description = "Nourriture : 16 M hab.", Cost = 20000, BuildSeconds = 40,
+                Workers = 60_000, Energy = -3, Food = 16_000_000,
             },
             [BuildingType.Immeubles] = new BuildingDef
             {
                 Type = BuildingType.Immeubles, Name = "Immeubles", Sprite = "immeubles", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Logement : 25 M hab.", Cost = 30000, BuildSeconds = 60,
-                Workers = 25_000, Energy = -3, Housing = 25_000_000,
+                Description = "Logement : 32 M hab.", Cost = 30000, BuildSeconds = 60,
+                Workers = 22_500, Energy = -3, Housing = 32_000_000,
             },
             [BuildingType.FermeHydroponique] = new BuildingDef
             {
                 Type = BuildingType.FermeHydroponique, Name = "Ferme hydroponique", Sprite = "ferme", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Nourriture : 25 M hab.", Cost = 30000, BuildSeconds = 60,
-                Workers = 60_000, Energy = -4, Food = 25_000_000,
+                Description = "Nourriture : 32 M hab.", Cost = 30000, BuildSeconds = 60,
+                Workers = 90_000, Energy = -4, Food = 32_000_000,
             },
             [BuildingType.Stade] = new BuildingDef
             {
@@ -273,8 +282,8 @@ namespace GalacticTactics.Core
             [BuildingType.CentraleFusion] = new BuildingDef
             {
                 Type = BuildingType.CentraleFusion, Name = "Centrale à fusion", Sprite = "fusion", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Énergie : +150", Cost = 90000, BuildSeconds = 140,
-                Workers = 80_000, Energy = 150,
+                Description = "Énergie : +120", Cost = 90000, BuildSeconds = 140,
+                Workers = 90_000, Energy = 120,
             },
 
             // ---- Recherche ----
@@ -302,26 +311,80 @@ namespace GalacticTactics.Core
             [BuildingType.CentreAffaires] = new BuildingDef
             {
                 Type = BuildingType.CentreAffaires, Name = "Centre d'affaires", Sprite = "affaires", Unique = false,
-                Description = "Commerce : +6 000 € / min", Cost = 20000, IncomePerMin = 6000, BuildSeconds = 40,
-                Workers = 400_000, Energy = -3,
+                Description = "Commerce : +10 % des impôts, mais baisse le moral", Cost = 20000, BuildSeconds = 40,
+                Workers = 400_000, Energy = -3, IncomePercent = 10, CommerceWeight = 1,
+            },
+            [BuildingType.QuartierAffaires] = new BuildingDef
+            {
+                Type = BuildingType.QuartierAffaires, Name = "Quartier d'affaires", Sprite = "affaires", Unique = false,
+                Description = "Commerce : +20 % des impôts, mais baisse le moral", Cost = 35000, BuildSeconds = 60,
+                Workers = 600_000, Energy = -4, IncomePercent = 20, CommerceWeight = 1.5f,
+            },
+            [BuildingType.PlaceBoursiere] = new BuildingDef
+            {
+                Type = BuildingType.PlaceBoursiere, Name = "Place boursière", Sprite = "affaires", Unique = false,
+                Description = "Commerce : +40 % des impôts, mais baisse le moral", Cost = 60000, BuildSeconds = 90,
+                Workers = 900_000, Energy = -6, IncomePercent = 40, CommerceWeight = 2.25f,
             },
             [BuildingType.ChantierSpatial] = new BuildingDef
             {
                 Type = BuildingType.ChantierSpatial, Name = "Chantier spatial", Sprite = "chantier_spatial", Size = 2, Unique = false,
-                Description = "Vaisseaux : +5 000 € / min de production", Cost = 30000, BuildSeconds = 60,
-                Workers = 250_000, Energy = -4,
+                Description = "Vaisseaux : +5K € / min de production", Cost = 30000, BuildSeconds = 60,
+                Workers = 500_000, Energy = -4, ShipsPerMin = ShipyardPerMin,
+            },
+            [BuildingType.ChantierModulaire] = new BuildingDef
+            {
+                Type = BuildingType.ChantierModulaire, Name = "Chantier modulaire", Sprite = "chantier_spatial", Size = 2, Unique = false,
+                Description = "Vaisseaux : +10K € / min de production", Cost = 50000, BuildSeconds = 80,
+                Workers = 750_000, Energy = -6, ShipsPerMin = 2 * ShipyardPerMin,
+            },
+            [BuildingType.ChantierAutomatise] = new BuildingDef
+            {
+                Type = BuildingType.ChantierAutomatise, Name = "Chantier automatisé", Sprite = "chantier_spatial", Size = 2, Unique = false,
+                Description = "Vaisseaux : +20K € / min de production", Cost = 85000, BuildSeconds = 110,
+                Workers = 1_125_000, Energy = -9, ShipsPerMin = 4 * ShipyardPerMin,
+            },
+            [BuildingType.ChantierNano] = new BuildingDef
+            {
+                Type = BuildingType.ChantierNano, Name = "Chantier nanotechnique", Sprite = "chantier_spatial", Size = 2, Unique = false,
+                Description = "Vaisseaux : +40K € / min de production", Cost = 140000, BuildSeconds = 150,
+                Workers = 1_687_500, Energy = -13, ShipsPerMin = 8 * ShipyardPerMin,
             },
             [BuildingType.UsineBlindes] = new BuildingDef
             {
                 Type = BuildingType.UsineBlindes, Name = "Usine de blindés", Sprite = "usine", Size = 2, Unique = false,
-                Description = "Blindés : +3 000 € / min de production", Cost = 25000, BuildSeconds = 50,
-                Workers = 150_000, Energy = -3,
+                Description = "Blindés : +3K € / min de production", Cost = 25000, BuildSeconds = 50,
+                Workers = 300_000, Energy = -3, TanksPerMin = TankFactoryPerMin,
+            },
+            [BuildingType.UsineMontage] = new BuildingDef
+            {
+                Type = BuildingType.UsineMontage, Name = "Usine de montage", Sprite = "usine", Size = 2, Unique = false,
+                Description = "Blindés : +6K € / min de production", Cost = 42000, BuildSeconds = 70,
+                Workers = 450_000, Energy = -4, TanksPerMin = 2 * TankFactoryPerMin,
+            },
+            [BuildingType.UsineRobotisee] = new BuildingDef
+            {
+                Type = BuildingType.UsineRobotisee, Name = "Usine robotisée", Sprite = "usine", Size = 2, Unique = false,
+                Description = "Blindés : +12K € / min de production", Cost = 70000, BuildSeconds = 100,
+                Workers = 675_000, Energy = -6, TanksPerMin = 4 * TankFactoryPerMin,
+            },
+            [BuildingType.UsineNano] = new BuildingDef
+            {
+                Type = BuildingType.UsineNano, Name = "Usine nanotechnique", Sprite = "usine", Size = 2, Unique = false,
+                Description = "Blindés : +24K € / min de production", Cost = 115000, BuildSeconds = 140,
+                Workers = 1_012_500, Energy = -9, TanksPerMin = 8 * TankFactoryPerMin,
             },
             [BuildingType.BouclierPlanetaire] = new BuildingDef
             {
                 Type = BuildingType.BouclierPlanetaire, Name = "Bouclier planétaire", Sprite = "bouclier",
                 Description = "Défense (combats à venir)", Cost = 40000, BuildSeconds = 80,
                 Workers = 50_000, Energy = -5,
+            },
+            [BuildingType.StationDefense] = new BuildingDef
+            {
+                Type = BuildingType.StationDefense, Name = "Station de défense", Sprite = "defense", Unique = false,
+                Description = "Tourelle : tire sur les blindés ennemis qui débarquent", Cost = 15000, BuildSeconds = 40,
+                Workers = 20_000, Energy = -2,
             },
         };
 
@@ -403,13 +466,32 @@ namespace GalacticTactics.Core
 
         static readonly NumberFormatInfo MoneyFormat = new() { NumberGroupSeparator = " ", NumberDecimalDigits = 0, NumberDecimalSeparator = "," };
 
-        public static string Money(double v) => ((long)System.Math.Floor(v)).ToString("N0", MoneyFormat) + " €";
+        /// <summary>
+        /// Argent en abrégé, pour que les montants ne bougent pas sans arrêt : « 0,5K € », « 30K € », « 400K € », « 1,5M € ».
+        /// Une décimale au plus, aucune à partir de 100K. Arrondi vers le bas : on n'affiche jamais plus que ce qu'on possède.
+        /// </summary>
+        public static string Money(double v)
+        {
+            double a = System.Math.Abs(v);
+            string n = a >= 1_000_000 ? Tenths(a / 1_000_000) + "M"
+                     : a >= 100_000 ? System.Math.Floor(a / 1000).ToString("0", MoneyFormat) + "K"
+                     : a >= 100 ? Tenths(a / 1000) + "K"
+                     : System.Math.Floor(a).ToString("0", MoneyFormat);
+            return (v <= -1 ? "-" : "") + n + " €";
+        }
+
+        static string Tenths(double v) => (System.Math.Floor(v * 10 + 1e-6) / 10).ToString("0.#", MoneyFormat);
+
         public static string SignedMoney(double v) => (v >= 0 ? "+" : "-") + Money(System.Math.Abs(v));
 
         /// <summary>Nombre d'habitants lisible : « 850 000 » ou « 5,24 M ».</summary>
         public static string People(double v) =>
             v >= 1_000_000 ? (v / 1_000_000).ToString("0.00", MoneyFormat) + " M"
                            : ((long)v).ToString("N0", MoneyFormat);
+
+        /// <summary>Population affichée en continu : en millions, une décimale au plus (« 0,4 M », « 1 M », « 4,5 M »), pour que le texte ne bouge pas sans arrêt.</summary>
+        public static string Millions(double v) =>
+            v > 0 && v < 100_000 ? "< 0,1 M" : Tenths(v / 1_000_000) + " M";
 
         /// <summary>Durée de jeu au format 12:34 ou 1:02:03.</summary>
         public static string Duration(double seconds)

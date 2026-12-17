@@ -1045,6 +1045,49 @@ def b_bouclier(k, rnd):
     k.sphere(mat("champ", rgb(120, 210, 255), alpha=0.18, emit=0.5 if NIGHT else 0.0), 0.5, 0.5, 0.03, 0.48, 2.6, 32, half=True)
 
 
+def b_defense(k, rnd):
+    """Station de défense : bunker octogonal en béton armé, couronne d'acier où pivote la tourelle double.
+    La tourelle est un modèle à part dans le jeu (Tools/art/blender_tanks.py, pivot à z = 0.3) : elle n'est
+    dessinée ici que pour l'image de la liste de construction."""
+    pad(k, 0.02, lamps=True)
+    beton = mat("beton_arme", rgb(128, 128, 122), rough=0.9, grime=0.25)
+    acier = mat("acier_couronne", rgb(70, 74, 80), rough=0.4, metal=0.85)
+    sombre = mat("acier_sombre", rgb(42, 44, 48), rough=0.5, metal=0.7)
+    rayure = mat("rayure_danger", rgb(214, 170, 40), rough=0.6)
+    k.cyl(beton, 0.5, 0.5, 0.03, 0.2, 0.41, 0.33, 8)
+    k.cyl(rayure, 0.5, 0.5, 0.055, 0.075, 0.401, 0.385, 8)
+    k.cyl(beton, 0.5, 0.5, 0.2, 0.24, 0.33, 0.31, 8)
+    k.cyl(acier, 0.5, 0.5, 0.24, 0.275, 0.3, 0.29, 40)
+    k.cyl(sombre, 0.5, 0.5, 0.275, 0.3, 0.24, 0.24, 40)
+    # Meurtrières et grilles de ventilation sur les pans du bunker.
+    for i in range(8):
+        a = math.pi / 8 + i * math.pi / 4
+        x, y = 0.5 + math.cos(a) * 0.36, 0.5 + math.sin(a) * 0.36
+        if i % 2 == 0:
+            k.box(sombre, x - 0.035, y - 0.035, x + 0.035, y + 0.035, 0.12, 0.15)
+        else:
+            k.sphere(light((255, 70, 50), (190, 60, 50), 10), 0.5 + math.cos(a) * 0.3, 0.5 + math.sin(a) * 0.3, 0.245, 0.012, 1, 8)
+    # Caisses de munitions et sacs de sable.
+    caisse = mat("caisse_munitions", rgb(82, 92, 64), rough=0.8)
+    for (x, y) in ((0.1, 0.12), (0.17, 0.1), (0.12, 0.19)):
+        k.box(caisse, x - 0.03, y - 0.02, x + 0.03, y + 0.02, 0.03, 0.065)
+    sable = mat("sacs_sable", rgb(150, 132, 98), rough=1.0, grime=0.3)
+    for i in range(5):
+        k.sphere(sable, 0.82 + i * 0.03, 0.86 - i * 0.04, 0.045, 0.03, 0.55, 10)
+    rod(k, sombre, (0.86, 0.14, 0.03), (0.86, 0.14, 0.5), 0.006, seg=8)
+    k.sphere(light((255, 60, 50), (190, 50, 40), 12), 0.86, 0.14, 0.505, 0.012, 1, 8)
+    if not EXPORT:
+        peinture = mat("tourelle_peinture", rgb(78, 86, 72), rough=0.55, metal=0.3)
+        k.cyl(acier, 0.5, 0.5, 0.3, 0.32, 0.2, 0.2, 40)
+        k.box(peinture, 0.32, 0.36, 0.68, 0.7, 0.32, 0.42)
+        k.box(peinture, 0.36, 0.3, 0.64, 0.4, 0.33, 0.41)
+        for x in (0.44, 0.56):
+            rod(k, sombre, (x, 0.32, 0.38), (x, -0.05, 0.38), 0.017, seg=12)
+            rod(k, sombre, (x, -0.02, 0.38), (x, -0.07, 0.38), 0.024, seg=12)
+        rod(k, sombre, (0.5, 0.62, 0.42), (0.5, 0.62, 0.5), 0.01, seg=8)
+        k.cyl(acier, 0.5, 0.64, 0.5, 0.505, 0.06, 0.05, 20)
+
+
 def b_construction(k, rnd):
     n = k.n
     k.box(mat("terre", rgb(150, 120, 85), rough=1, noise=0.3, noise_scale=10), 0.03, 0.03, n - 0.03, n - 0.03, 0, 0.03)
@@ -1104,6 +1147,7 @@ BUILDINGS = {
     "chantier_spatial": (2, b_chantier_spatial),
     "usine": (2, b_usine),
     "bouclier": (1, b_bouclier),
+    "defense": (1, b_defense),
     "construction1": (1, b_construction),
     "construction2": (2, b_construction),
 }

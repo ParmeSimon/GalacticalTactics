@@ -94,7 +94,7 @@ namespace GalacticTactics.UI
                 UIKit.Place(dev.rectTransform, new Vector2(0, 0), new Vector2(30, 20), new Vector2(600, 34));
             }
 
-            var version = UISkin.Text(screen, "PROTOTYPE  0.1", 24, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerRight);
+            var version = UISkin.Text(screen, UIKit.VersionText, 24, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerRight);
             UIKit.Place(version.rectTransform, new Vector2(1, 0), new Vector2(-30, 20), new Vector2(300, 34));
             return screen.gameObject;
         }

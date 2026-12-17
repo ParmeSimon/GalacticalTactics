@@ -174,16 +174,54 @@ namespace GalacticTactics.Tests
             Assert.AreEqual(2 * normal, GameRules.Capacity(planet, GameRules.Lane.Vaisseaux), 0.01);
         }
 
-        [TestCase("chaines", 2f)]
-        [TestCase("automatisation", 3f)]
-        [TestCase("nanofabrication", 4f)]
-        public void Unite_RechercheIndustrielleMultiplieLeDebit(string tech, float factor)
+        [TestCase("chaines", BuildingType.ChantierModulaire, 2)]
+        [TestCase("automatisation", BuildingType.ChantierAutomatise, 4)]
+        [TestCase("nanofabrication", BuildingType.ChantierNano, 8)]
+        public void Unite_RechercheIndustrielleDebloqueUnChantier_SansAugmenterLesAutres(string tech, BuildingType yard, int factor)
         {
+            planet.population = Population.Capacity(planet);
+            double before = GameRules.Capacity(planet, GameRules.Lane.Vaisseaux);
+            Assert.IsFalse(Research.IsUnlocked(player, yard));
             TestGame.Learn(s, tech);
-            Assert.AreEqual(factor, Research.FactoryMultiplier(player.id), 1e-4);
-            // (les prérequis peuvent apporter la robotique : +25 % sur toute la production)
-            double expected = GameConfig.ShipyardPerMin * planet.fabrication / 100.0 * Research.ProductionMultiplier(player.id) * factor;
-            Assert.AreEqual(expected, GameRules.Capacity(planet, GameRules.Lane.Vaisseaux), 0.01);
+            Assert.IsTrue(Research.IsUnlocked(player, yard));
+            Assert.AreEqual(before, GameRules.Capacity(planet, GameRules.Lane.Vaisseaux), 0.01, "la recherche seule ne produit rien de plus");
+            planet.buildings.Remove(BuildingType.ChantierSpatial);
+            planet.buildings.Add(yard);
+            Assert.AreEqual(factor * before, GameRules.Capacity(planet, GameRules.Lane.Vaisseaux), 0.01);
+            Assert.IsTrue(GameRules.CanRecruit(s, planet, UnitType.Chasseur, out _), "un chantier amélioré suffit pour construire");
+        }
+
+        [Test]
+        public void Unite_SansAssezDHabitantsLeChantierTourneAuRalenti()
+        {
+            double full = GameRules.Capacity(planet, GameRules.Lane.Vaisseaux);
+            planet.population = Population.Stats(planet).WorkersNeeded / Population.WorkforceShare / 2;
+            float eff = Population.Stats(planet).Efficiency;
+            Assert.Less(eff, 0.6f);
+            Assert.AreEqual(full * eff, GameRules.Capacity(planet, GameRules.Lane.Vaisseaux), 1);
+        }
+
+        [TestCase(0, "0 €")]
+        [TestCase(42, "42 €")]
+        [TestCase(500, "0,5K €")]
+        [TestCase(14_346, "14,3K €")]
+        [TestCase(30_000, "30K €")]
+        [TestCase(400_900, "400K €")]
+        [TestCase(999_999, "999K €")]
+        [TestCase(1_500_000, "1,5M €")]
+        [TestCase(-2_500, "-2,5K €")]
+        public void Argent_AfficheEnAbrege(double euros, string expected) => Assert.AreEqual(expected, GameConfig.Money(euros));
+
+        [Test]
+        public void Commerce_PourcentageDesImpots()
+        {
+            planet.buildings.RemoveAll(b => GameConfig.Buildings[b].IncomePercent > 0);
+            Assert.AreEqual(0, GameRules.BuildingIncomePerMin(planet));
+            planet.buildings.Add(BuildingType.CentreAffaires);
+            double bonus = RaceCatalog.Of(player).BusinessMultiplier * GameConfig.Buildings[BuildingType.CentreAffaires].IncomePercent / 100.0;
+            Assert.AreEqual(Population.TaxIncomePerMin(planet) * bonus, GameRules.BuildingIncomePerMin(planet), 0.1);
+            planet.taxLevel = 0;
+            Assert.AreEqual(0, GameRules.BuildingIncomePerMin(planet), 1e-6, "pas d'impôts, pas de commerce");
         }
 
         [Test]

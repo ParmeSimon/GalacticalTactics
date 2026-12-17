@@ -64,6 +64,7 @@ namespace GalacticTactics.Core
         public const float MoraleSpeedPerMin = 8f;        // vitesse à laquelle le moral rejoint sa valeur cible
         public const float NeedPenaltyMax = 15f;          // pénurie grave de logement, nourriture, santé, sécurité
         public const float SupportPenaltyMax = 8f;        // manque d'énergie ou de main-d'œuvre
+        public const float CommercePenalty = 2f;          // moral perdu : 2 x (poids total des commerces)² — 2, 8, 18, 32 points pour 1 à 4 centres
         public const float RiotMorale = 20f;              // en dessous : émeutes, plus aucun impôt perçu
         public const float GrowthMorale = 35f;            // en dessous : la population diminue
 
@@ -108,7 +109,7 @@ namespace GalacticTactics.Core
             p.EnergyRatio = p.EnergyNeeded <= 0 ? 1f : Mathf.Min(1f, produced / p.EnergyNeeded);
             p.Efficiency = p.WorkerRatio * p.EnergyRatio;
 
-            p.Security = st.armored * ArmoredSecurity * Research.ArmorMultiplier(st.ownerId);
+            p.Security = st.armored * ArmoredSecurity * Research.ArmorMultiplier(st.ownerId) * RaceCatalog.OfOwner(st).GarrisonMultiplier;
             foreach (var b in st.buildings)
             {
                 var d = GameConfig.Buildings[b];
@@ -172,11 +173,23 @@ namespace GalacticTactics.Core
             };
         }
 
-        /// <summary>Moral vers lequel la planète tend : base + impôts + loisirs − pénuries.</summary>
+        /// <summary>
+        /// Contrepartie du commerce : inégalités et surmenage font baisser le moral, de plus en plus vite à chaque centre
+        /// (au carré, pour que des parcs en série ne suffisent pas à compenser). Valeur négative ou nulle.
+        /// « extra » : avec ce bâtiment en plus, pour prévoir son effet.
+        /// </summary>
+        public static float CommerceMorale(StarData st, BuildingType? extra = null)
+        {
+            float w = extra.HasValue ? GameConfig.Buildings[extra.Value].CommerceWeight : 0f;
+            foreach (var b in st.buildings) w += GameConfig.Buildings[b].CommerceWeight;
+            return -CommercePenalty * w * w;
+        }
+
+        /// <summary>Moral vers lequel la planète tend : base + impôts + loisirs − commerce − pénuries.</summary>
         public static float TargetMorale(StarData st)
         {
             var p = Stats(st);
-            float m = MoraleBase + Tax(st).Morale + p.MoraleBonus;
+            float m = MoraleBase + Tax(st).Morale + p.MoraleBonus + CommerceMorale(st);
             foreach (var n in Needs(st, p)) m -= n.Penalty;
             return Mathf.Clamp(m, 0f, 100f);
         }
@@ -187,7 +200,7 @@ namespace GalacticTactics.Core
         public static double Collection(StarData st) => IsRioting(st) ? 0 : 0.5 + 0.5 * st.morale / 100.0;
 
         public static double TaxIncomePerMin(StarData st) =>
-            st.population / 1_000_000 * Tax(st).Rate * TaxIncomePerMillion * Collection(st);
+            st.population / 1_000_000 * Tax(st).Rate * TaxIncomePerMillion * Collection(st) * RaceCatalog.OfOwner(st).IncomeMultiplier;
 
         /// <summary>Variation de population par minute (négative si le moral est trop bas).</summary>
         public static double GrowthPerMinute(StarData st)

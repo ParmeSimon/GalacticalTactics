@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using GalacticTactics.Core;
 using UnityEngine;
 using UnityEngine.UI;
@@ -8,31 +9,55 @@ using UnityEngine.UI;
 namespace GalacticTactics.UI
 {
     /// <summary>
-    /// Arbre de recherche de l'empire : technologies civiles et militaires, reliées à leurs prérequis.
-    /// Toucher une technologie affiche son détail en bas, avec le bouton pour la rechercher.
+    /// Recherche de l'empire : un onglet par domaine et, dessous, uniquement les technologies que le joueur peut
+    /// débloquer (Research.Available). Ni technologies verrouillées, ni technologies déjà connues.
+    /// Toucher une carte affiche son détail en bas, avec le bouton pour la rechercher ou l'arrêter.
     /// </summary>
     public class ResearchScreen : MonoBehaviour
     {
-        // Cartes plus serrées pour voir davantage de l'arbre sur un téléphone.
-        const float CardW = 270f, CardH = 112f, ColW = 316f, RowH = 132f, Margin = 16f, LabelW = 8f, DetailH = 100f;
+        const float CardMinW = 400f, CardH = 246f, Gap = 14f, DetailH = 124f, ScrollW = 10f;
+        const float CardPad = 30f, PicSize = 122f;
+        const float NoticeH = 112f;      // bandeau « construisez un centre… »
+        const float SlowRefresh = 0.2f;  // textes qui défilent (durées) : 5 fois par seconde suffisent
 
-        static readonly Color KnownColor = new(0.1f, 0.24f, 0.16f, 0.97f);
-        static readonly Color ActiveColor = new(0.34f, 0.25f, 0.08f, 0.98f);
-        static readonly Color AvailableColor = new(0.1f, 0.15f, 0.3f, 0.97f);
-        static readonly Color LockedColor = new(0.07f, 0.08f, 0.12f, 0.95f);
+        static readonly Color BarBack = new(0.02f, 0.025f, 0.04f, 0.95f);
+        static readonly TechCategory[] Categories = (TechCategory[])Enum.GetValues(typeof(TechCategory));
+
+        /// <summary>Éléments d'une carte mis à jour sans la reconstruire.</summary>
+        class CardView
+        {
+            public TechDef Tech;
+            public RectTransform Rect;
+            public GameObject Ring;
+            public Text Left, Right;
+            public Image Bar;       // null si la recherche n'a jamais commencé
+        }
+
+        class TabView
+        {
+            public TechCategory Category;
+            public Text Status;
+            public GameObject BarRoot;
+            public Image Bar;
+        }
 
         GameState s;
         EmpireData e;
         Action onClose;
 
-        RectTransform tree, viewportRect;
-        RectTransform detail;
+        TechCategory tab;
         TechDef selected;
-        string signature;
-        TechCategory tab = TechCategory.Urbain;   // domaine affiché : urbain, spatial ou terrestre
-        RectTransform tabsRow;
+        RectTransform tabsRow, area, viewport, content, detail, notice;
         ScrollRect scroll;
-        readonly Dictionary<string, (Image frame, Text state, Outline ring, RectTransform fill)> cards = new();
+        readonly List<CardView> cards = new();
+        readonly List<TabView> tabs = new();
+        string gridSignature;
+        float laidOutWidth, laidOutHeight, timer;
+
+        // Détail affiché en bas.
+        TechDef detailFor;      // null : à reconstruire
+        Text detailInfo, detailLast;
+        Button startButton;     // null pendant la recherche de la technologie affichée
 
         public static ResearchScreen Create(Transform parent, GameState s, Action onClose)
         {
@@ -46,310 +71,571 @@ namespace GalacticTactics.UI
             return screen;
         }
 
+        // ---------------- Construction ----------------
+
         void Build(RectTransform root)
         {
             var panel = UISkin.Panel(root, "Panel");
             UIKit.Stretch(panel.rectTransform, 12, 8, 12, 8);
-            var inner = UIKit.Stretch(UIKit.NewRect(panel.transform, "Inner"), 26, 18, 26, 16);
+            var inner = UIKit.Stretch(UIKit.NewRect(panel.transform, "Inner"), 26, 18, 26, 18);
 
-            // Une seule ligne d'en-tête : les trois domaines (avec leur niveau) et fermer.
-            // La recherche en cours s'affiche directement sur sa carte (barre de progression + temps).
+            // En-tête : les trois domaines et fermer.
             var head = UIKit.NewRect(inner, "Head");
+            FromTop(head, 0, UIMetrics.MinTouch, 0);
             UIKit.HLayout(head, UIMetrics.TouchGap);
-            Band(head, 0, UIMetrics.MinTouch);
             tabsRow = UIKit.NewRect(head, "Tabs");
             UIKit.Size(tabsRow, -1, -1, 1);
             UIKit.HLayout(tabsRow, UIMetrics.TouchGap);
             UIKit.Size(UISkin.Button(head, "FERMER", () => onClose?.Invoke(), fontSize: 26, wings: false), -1, 170);
 
-            // Arbre du domaine choisi (défilant dans les deux sens).
-            var area = UIKit.NewRect(inner, "TreeArea");
-            UIKit.Stretch(area, 0, DetailH + 8, 0, UIMetrics.MinTouch + 8);
-            var viewport = UIKit.Stretch(UIKit.NewRect(area, "Viewport"));
-            viewportRect = viewport;
+            // Grille des technologies disponibles (défilement vertical).
+            area = UIKit.NewRect(inner, "Grid");
+            viewport = UIKit.Stretch(UIKit.NewRect(area, "Viewport"));
             viewport.gameObject.AddComponent<RectMask2D>();
-            viewport.gameObject.AddComponent<Image>().color = Color.clear;
-            tree = UIKit.NewRect(viewport, "Tree");
-            tree.anchorMin = tree.anchorMax = new Vector2(0, 1);
-            tree.pivot = new Vector2(0, 1);
+            viewport.gameObject.AddComponent<Image>().color = Color.clear; // pour recevoir le glisser
+            content = UIKit.NewRect(viewport, "Content");
+            FromTop(content, 0, 0, 0);
             scroll = area.gameObject.AddComponent<ScrollRect>();
             scroll.viewport = viewport;
-            scroll.content = tree;
+            scroll.content = content;
+            scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 40f;
+            BuildScrollbar();
 
             // Détail de la technologie choisie.
-            var det = UIKit.Panel(inner, UIKit.CardColor, "Detail");
+            var det = UISkin.Panel(inner, "Detail");
             detail = det.rectTransform;
-            detail.anchorMin = new Vector2(0, 0);
-            detail.anchorMax = new Vector2(1, 0);
-            detail.pivot = new Vector2(0.5f, 0);
-            detail.offsetMin = Vector2.zero;
-            detail.offsetMax = new Vector2(0, DetailH);
-            UIKit.HLayout(det, 16, 8).padding = new RectOffset(20, 8, 6, 6);
+            FromBottom(detail, 0, DetailH, 0);
+            UIKit.HLayout(det, 18).padding = new RectOffset(36, 30, 14, 14);
 
-            var running = Research.Get(e.researching);
-            ShowTab(running != null ? running.Category : TechCategory.Urbain);
+            ShowTab(FirstTab());
         }
 
-        IEnumerable<TechDef> TabTechs => Research.Techs.Where(t => t.Category == tab);
+        /// <summary>Repère de défilement : sans lui, rien ne dit qu'il y a d'autres cartes plus bas.</summary>
+        void BuildScrollbar()
+        {
+            var track = UIKit.Panel(area, BarBack, "Scrollbar");
+            track.raycastTarget = false;
+            var rt = track.rectTransform;
+            rt.anchorMin = new Vector2(1, 0);
+            rt.anchorMax = new Vector2(1, 1);
+            rt.pivot = new Vector2(1, 0.5f);
+            rt.sizeDelta = new Vector2(ScrollW, 0);
+            var handle = UIKit.Panel(rt, new Color(0.55f, 0.52f, 0.46f), "Handle");
+            handle.raycastTarget = false;
+            UIKit.Stretch(handle.rectTransform);
+            var bar = track.gameObject.AddComponent<Scrollbar>();
+            bar.direction = Scrollbar.Direction.BottomToTop;
+            bar.transition = Selectable.Transition.None;
+            bar.handleRect = handle.rectTransform;
+            scroll.verticalScrollbar = bar;
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        }
 
-        /// <summary>Affiche l'arbre d'un domaine : urbain, spatial ou terrestre.</summary>
+        /// <summary>Domaine de la recherche en cours, sinon le premier qui a quelque chose à proposer.</summary>
+        TechCategory FirstTab()
+        {
+            var running = Research.Get(e.researching);
+            if (running != null) return running.Category;
+            foreach (var c in Categories)
+                if (Research.Available(s, e, c).Any()) return c;
+            foreach (var c in Categories)
+                if (Research.WaitingForCentres(s, e, c).Any()) return c;
+            return TechCategory.Urbain;
+        }
+
         void ShowTab(TechCategory c)
         {
             tab = c;
+            selected = null;
+            scroll.StopMovement();
+            content.anchoredPosition = Vector2.zero;
+            BuildTabs();
+            RebuildGrid();
+        }
+
+        // ---------------- Onglets ----------------
+
+        void BuildTabs()
+        {
             UIKit.Clear(tabsRow);
-            foreach (TechCategory cat in Enum.GetValues(typeof(TechCategory)))
+            tabs.Clear();
+            foreach (var cat in Categories)
             {
-                var k = cat;
-                // Le niveau du domaine (nombre de centres) remplace l'ancienne ligne « Niveaux techniques ».
-                string label = $"{Research.CategoryName(cat).ToUpperInvariant()}  {Research.Level(s, e, cat)}";
-                var b = UISkin.Button(tabsRow, label, () => ShowTab(k), primary: cat == tab, fontSize: 26, wings: false);
+                var c = cat;
+                bool current = c == tab;
+                var b = UISkin.Button(tabsRow, "", () => { if (tab != c) ShowTab(c); }, primary: current, wings: false);
                 UIKit.Size(b, -1, -1, 1);
+
+                var emblem = Picture(b.transform, EmblemSprite(c));
+                UIKit.Place(emblem.rectTransform, new Vector2(0, 0.5f), new Vector2(18, 0), new Vector2(74, 74));
+                var name = UISkin.Text(b.transform, Research.CategoryName(c).ToUpperInvariant(), 30,
+                    current ? UISkin.TextWarm : UISkin.TextSteel, UISkin.FontBold);
+                FromTop(name.rectTransform, 10, 40, 102, 14);
+                var status = UISkin.Text(b.transform, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBold);
+                status.horizontalOverflow = HorizontalWrapMode.Overflow;
+                FromTop(status.rectTransform, 46, 30, 102, 14);
+
+                var (back, fill) = Bar(b.transform);
+                FromBottom(back, 11, 9, 102, 26);
+                tabs.Add(new TabView { Category = c, Status = status, BarRoot = back.gameObject, Bar = fill });
+            }
+        }
+
+        /// <summary>Sous le nom du domaine : son niveau et ce qu'il propose, ou la recherche qui s'y déroule.</summary>
+        void RefreshTabs()
+        {
+            var running = Research.Get(e.researching);
+            foreach (var t in tabs)
+            {
+                int level = Research.Level(s, e, t.Category);
+                string centres = level == 0 ? "Aucun centre" : level == 1 ? "1 centre" : $"{level} centres";
+                bool active = running != null && running.Category == t.Category;
+                t.BarRoot.SetActive(active);
+                if (active)
+                {
+                    bool stalled = Stalled();
+                    string state = stalled ? "En attente" : $"En cours {GameConfig.Duration(Research.SecondsLeft(s, e))}";
+                    t.Status.text = $"{centres}  •  <color=#{UIKit.Hex(stalled ? UIKit.Bad : UIKit.Gold)}>{state}</color>";
+                    continue;
+                }
+                int count = Research.Available(s, e, t.Category).Count();
+                t.Status.text = count > 0 ? $"{centres}  •  <color=#{UIKit.Hex(UIKit.Gold)}>{count} à découvrir</color>"
+                              : AllKnown(t.Category) ? "Tout est découvert" : centres;
+            }
+        }
+
+        // ---------------- Grille ----------------
+
+        /// <summary>Ce que la grille affiche : elle n'est reconstruite que si la liste ou l'état d'une carte change.</summary>
+        string GridSignature()
+        {
+            var sb = new StringBuilder();
+            foreach (var c in Categories) sb.Append(Research.Level(s, e, c)).Append('/');
+            sb.Append(e.techs.Count).Append('|').Append(e.researching);
+            foreach (var id in e.pausedTechs) sb.Append(',').Append(id);
+            return sb.ToString();
+        }
+
+        void RebuildGrid()
+        {
+            gridSignature = GridSignature();
+            var techs = Research.Available(s, e, tab).OrderBy(t => t.Cost).ToList();
+
+            // Garde la sélection ; si elle vient d'être découverte, passe à ce qu'elle ouvre.
+            if (selected == null || !techs.Contains(selected))
+            {
+                var done = selected;
+                selected = techs.FirstOrDefault(t => t.Id == e.researching)
+                           ?? (done != null ? techs.FirstOrDefault(t => t.Requires.Contains(done.Id)) : null)
+                           ?? techs.FirstOrDefault();
             }
 
-            UIKit.Clear(tree);
+            UIKit.Clear(content);
             cards.Clear();
-            var techs = TabTechs.ToList();
-            int tiers = techs.Max(t => t.Level) + 1;
-            int rows = techs.Max(t => t.Row) + 1;
-            tree.sizeDelta = new Vector2(LabelW + tiers * ColW + Margin, rows * RowH + Margin);
-            tree.anchoredPosition = Vector2.zero;
-            BuildTree();
+            notice = null;
+            detail.gameObject.SetActive(techs.Count > 0);
+            UIKit.Stretch(area, 0, techs.Count > 0 ? DetailH + 10 : 0, 0, UIMetrics.MinTouch + 10);
 
-            var running = Research.Get(e.researching);
-            var first = techs.FirstOrDefault(t => Research.CanResearch(s, e, t, out _)) ?? techs.FirstOrDefault(t => !Research.Knows(e, t.Id)) ?? techs[0];
-            Select(running != null && running.Category == tab ? running : first);
-            Refresh(true);
+            if (techs.Count == 0) EmptyDomain();
+            else
+            {
+                foreach (var t in techs) cards.Add(Card(t));
+                var message = NextStep();
+                if (message != null) notice = Notice(message);
+            }
+            laidOutWidth = 0; // à replacer
+            LayoutGrid();
+            detailFor = null;
+            RefreshLive(true);
         }
 
-        static Color CategoryColor(TechCategory c) => c switch
+        /// <summary>Place les cartes selon la largeur de l'écran (3 colonnes en 16:9, 4 sur un écran très allongé).</summary>
+        void LayoutGrid()
         {
-            TechCategory.Urbain => new Color(0.55f, 0.85f, 0.9f),
-            TechCategory.Spatial => new Color(0.65f, 0.7f, 1f),
-            TechCategory.Terrestre => new Color(1f, 0.65f, 0.5f),
-            _ => new Color(1f, 0.65f, 0.5f),
-        };
-
-        /// <summary>Bande pleine largeur, à une distance donnée du haut.</summary>
-        static void Band(RectTransform rt, float top, float height)
-        {
-            rt.anchorMin = new Vector2(0, 1);
-            rt.anchorMax = new Vector2(1, 1);
-            rt.pivot = new Vector2(0.5f, 1);
-            rt.offsetMin = new Vector2(0, -top - height);
-            rt.offsetMax = new Vector2(0, -top);
+            Canvas.ForceUpdateCanvases();
+            float full = viewport.rect.width, height = viewport.rect.height;
+            if (full <= 0 || (Mathf.Approximately(full, laidOutWidth) && Mathf.Approximately(height, laidOutHeight))) return;
+            laidOutWidth = full;
+            laidOutHeight = height;
+            if (cards.Count == 0)
+            {
+                content.sizeDelta = new Vector2(0, height);
+                return;
+            }
+            float width = full - ScrollW - 8;
+            int cols = Mathf.Max(1, Mathf.FloorToInt((width + Gap) / (CardMinW + Gap)));
+            float w = (width - (cols - 1) * Gap) / cols;
+            for (int i = 0; i < cards.Count; i++)
+                UIKit.Place(cards[i].Rect, new Vector2(0, 1), new Vector2(i % cols * (w + Gap), -(i / cols) * (CardH + Gap)), new Vector2(w, CardH));
+            float total = ((cards.Count - 1) / cols + 1) * (CardH + Gap) - Gap;
+            if (notice != null)
+            {
+                UIKit.Place(notice, new Vector2(0, 1), new Vector2(0, -total - Gap), new Vector2(width, NoticeH));
+                total += Gap + NoticeH;
+            }
+            content.sizeDelta = new Vector2(0, total);
+            // La position de défilement est gardée, dans les limites du nouveau contenu.
+            ScrollTo(content.anchoredPosition.y);
         }
 
-        Vector2 CardPos(TechDef t) => new(LabelW + t.Level * ColW, -(Margin * 0.5f + t.Row * RowH));
+        void ScrollTo(float y) =>
+            content.anchoredPosition = new Vector2(0, Mathf.Clamp(y, 0, Mathf.Max(0, content.sizeDelta.y - viewport.rect.height)));
 
-        void BuildTree()
+        CardView Card(TechDef t)
         {
-            // Fond teinté du domaine (sans étiquette : l'onglet suffit).
-            var tint = CategoryColor(tab);
-            var band = UIKit.Panel(tree, new Color(tint.r * 0.5f, tint.g * 0.5f, tint.b * 0.5f, 0.1f), "Band");
-            band.raycastTarget = false;
-            UIKit.Stretch(band.rectTransform);
+            bool running = e.researching == t.Id;
+            bool started = running || Research.Progress(e, t) > 0;
+            var state = running ? TechCardState.EnCours : started ? TechCardState.Arretee : TechCardState.Disponible;
 
-            // Liens vers les prérequis (sous les cartes), dans le même domaine.
-            foreach (var t in TabTechs)
-                foreach (var req in t.Requires)
-                {
-                    var r = Research.Get(req);
-                    if (r.Category != tab) continue;
-                    var a = CardPos(r) + new Vector2(CardW, -CardH * 0.5f);
-                    var b = CardPos(t) + new Vector2(0, -CardH * 0.5f);
-                    Link(a, b, Research.Knows(e, req) ? new Color(0.5f, 0.8f, 0.6f, 0.7f) : new Color(0.5f, 0.55f, 0.7f, 0.45f));
-                }
-
-            foreach (var t in TabTechs) Card(t);
-        }
-
-        void Link(Vector2 a, Vector2 b, Color color)
-        {
-            // Coude : horizontal, vertical, horizontal.
-            float mx = (a.x + b.x) * 0.5f;
-            Segment(a, new Vector2(mx, a.y), color);
-            Segment(new Vector2(mx, a.y), new Vector2(mx, b.y), color);
-            Segment(new Vector2(mx, b.y), b, color);
-        }
-
-        void Segment(Vector2 a, Vector2 b, Color color)
-        {
-            var img = UIKit.NewRect(tree, "Link").gameObject.AddComponent<Image>();
-            img.color = color;
-            img.raycastTarget = false;
-            var rt = img.rectTransform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
-            rt.pivot = new Vector2(0, 0.5f);
-            rt.anchoredPosition = a;
-            var d = b - a;
-            rt.sizeDelta = new Vector2(d.magnitude + 4, 4);
-            rt.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-        }
-
-        void Card(TechDef t)
-        {
-            var frame = UIKit.Panel(tree, LockedColor, "Tech_" + t.Id);
-            var rt = frame.rectTransform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
-            rt.pivot = new Vector2(0, 1);
-            rt.anchoredPosition = CardPos(t);
-            rt.sizeDelta = new Vector2(CardW, CardH);
+            var frame = UIKit.NewRect(content, "Tech_" + t.Id).gameObject.AddComponent<Image>();
+            var skin = ResearchSkin.CardFrame(tab, state);
+            frame.sprite = skin != null ? skin : UISkin.Sprite("panel");
+            frame.type = Image.Type.Sliced;
+            if (skin == null && running) frame.color = new Color(1f, 0.86f, 0.6f);
             var button = frame.gameObject.AddComponent<Button>();
             button.targetGraphic = frame;
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
             button.onClick.AddListener(() => Select(t));
 
-            // Contour de sélection.
-            var ring = frame.gameObject.AddComponent<Outline>();
-            ring.effectColor = new Color(1f, 0.8f, 0.4f, 1f);
-            ring.effectDistance = new Vector2(4, -4);
-            ring.enabled = false;
+            // Carte choisie : liseré ivoire lumineux sur le bord (le cadre doré, lui, signale la recherche en cours).
+            var ring = UIKit.NewRect(frame.transform, "Ring").gameObject.AddComponent<Image>();
+            ring.sprite = SelectionRing;
+            ring.type = Image.Type.Sliced;
+            ring.raycastTarget = false;
+            UIKit.Stretch(ring.rectTransform);
 
-            // Visuel du premier bâtiment ou vaisseau débloqué.
-            float textLeft = 16;
-            Sprite pic = null;
-            if (t.Buildings.Length > 0) pic = UISkin.Sprite("bat_" + GameConfig.Buildings[t.Buildings[0]].Sprite);
-            else if (t.Units.Length > 0 && GameConfig.Units[t.Units[0]].Icon != null) pic = UISkin.Sprite("vaisseau_" + GameConfig.Units[t.Units[0]].Icon);
-            if (pic != null)
+            var name = UISkin.Text(frame.transform, t.Name, 30, running ? UISkin.TextWarm : Color.white, UISkin.FontBold);
+            FromTop(name.rectTransform, 14, 38, CardPad + 8, CardPad);
+            UIKit.Place(Picture(frame.transform, TechSprite(t)).rectTransform, new Vector2(0, 1), new Vector2(CardPad - 4, -56), new Vector2(PicSize, PicSize));
+            var effect = UISkin.Text(frame.transform, Effect(t, true), UIMetrics.TextMin, UISkin.TextSteel);
+            effect.lineSpacing = 0.88f;
+            UIKit.Stretch(effect.rectTransform, CardPad + PicSize + 8, 60, CardPad - 10, 50);
+
+            var view = new CardView { Tech = t, Rect = frame.rectTransform, Ring = ring.gameObject };
+            if (started)
             {
-                var icon = UIKit.NewRect(frame.transform, "Icon").gameObject.AddComponent<Image>();
-                icon.sprite = pic;
-                icon.preserveAspect = true;
-                icon.raycastTarget = false;
-                UIKit.Place(icon.rectTransform, new Vector2(0, 0.5f), new Vector2(4, 0), new Vector2(72, 72));
-                textLeft = 80;
+                var (back, fill) = Bar(frame.transform);
+                FromBottom(back, 50, 12, CardPad);
+                view.Bar = fill;
             }
-            var name = UISkin.Text(frame.transform, t.Name, 24, UISkin.TextSteel, UISkin.FontBold, TextAnchor.UpperLeft);
-            name.lineSpacing = 0.85f;
-            UIKit.Stretch(name.rectTransform, textLeft, 38, 8, 8);
-            var state = UISkin.Text(frame.transform, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBold, TextAnchor.LowerLeft);
-            state.horizontalOverflow = HorizontalWrapMode.Overflow;
-            UIKit.Stretch(state.rectTransform, textLeft, 10, 8, 70);
+            else
+            {
+                // Filet de la couleur du domaine, à la place de la barre de progression.
+                var line = UIKit.NewRect(frame.transform, "Line").gameObject.AddComponent<Image>();
+                var accent = ResearchSkin.Accent(tab);
+                line.color = new Color(accent.r, accent.g, accent.b, 0.35f);
+                line.raycastTarget = false;
+                FromBottom(line.rectTransform, 54, 2, CardPad);
+            }
+            view.Left = UISkin.Text(frame.transform, "", 26, UISkin.TextWarm, UISkin.FontBold);
+            view.Right = UISkin.Text(frame.transform, "", 26, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleRight);
+            foreach (var text in new[] { view.Left, view.Right })
+            {
+                text.horizontalOverflow = HorizontalWrapMode.Overflow;
+                FromBottom(text.rectTransform, 14, 34, CardPad);
+            }
+            return view;
+        }
 
-            // Barre de progression (visible sur la recherche en cours ou arrêtée).
-            var fill = UIKit.NewRect(frame.transform, "Progress");
-            fill.anchorMin = Vector2.zero;
-            fill.anchorMax = new Vector2(0, 0);
-            fill.pivot = Vector2.zero;
-            fill.offsetMin = Vector2.zero;
-            fill.offsetMax = new Vector2(0, 6);
-            var fillImg = fill.gameObject.AddComponent<Image>();
-            fillImg.color = UIKit.Gold;
-            fillImg.raycastTarget = false;
-            cards[t.Id] = (frame, state, ring, fill);
+        /// <summary>Bandeau sous les cartes : comment ouvrir la suite du domaine.</summary>
+        RectTransform Notice(string message)
+        {
+            var bg = UISkin.Panel(content, "Notice");
+            bg.raycastTarget = false;
+            UIKit.HLayout(bg, 20).padding = new RectOffset(20, 20, 8, 8);
+            UIKit.Size(Picture(bg.transform, CentreSprite(tab)), -1, 110);
+            UIKit.Size(UISkin.Text(bg.transform, message, 28, UISkin.TextWarm, UISkin.FontBold), -1, -1, 1);
+            return bg.rectTransform;
+        }
+
+        /// <summary>Rien à rechercher ici : une grande image et la marche à suivre.</summary>
+        void EmptyDomain()
+        {
+            bool done = AllKnown(tab);
+            var box = UIKit.Stretch(UIKit.NewRect(content, "Empty"), 60, 0, 60, 0);
+            UIKit.VLayout(box, 12, 0, TextAnchor.MiddleCenter);
+            UIKit.Size(Picture(box, done ? EmblemSprite(tab) : CentreSprite(tab)), 260);
+            UIKit.Size(UISkin.Text(box, done ? "DOMAINE MAÎTRISÉ" : "AUCUNE RECHERCHE POSSIBLE ICI", 40, UISkin.TextWarm,
+                UISkin.FontTitle, TextAnchor.MiddleCenter), 60);
+            UIKit.Size(UISkin.Text(box, NextStep(), UIMetrics.TextBody, UISkin.TextSteel, UISkin.FontBody, TextAnchor.MiddleCenter), 80);
+        }
+
+        bool AllKnown(TechCategory c) => Research.Techs.All(t => t.Category != c || Research.Knows(e, t.Id));
+
+        /// <summary>
+        /// Une phrase sur la suite du domaine, sans nommer les technologies verrouillées.
+        /// Null quand il n'y a rien d'utile à dire (les recherches proposées suffiront à ouvrir la suite).
+        /// </summary>
+        string NextStep()
+        {
+            if (AllKnown(tab)) return "Tout est découvert dans ce domaine.";
+            var waiting = Research.WaitingForCentres(s, e, tab).ToList();
+            if (waiting.Count > 0)
+            {
+                int level = Research.Level(s, e, tab), need = waiting.Min(t => t.Level);
+                int count = waiting.Count(t => t.Level == need);
+                string centre = GameConfig.Buildings[Research.CentreOf(tab)].Name; // le nom du menu de construction
+                string build = need - level > 1 ? $"Construisez {need - level} centres de plus ({centre})"
+                             : level == 0 ? $"Construisez un {centre}"
+                             : $"Construisez un {need}e {centre}";
+                return $"{build} pour ouvrir {count} nouvelle{(count > 1 ? "s" : "")} technologie{(count > 1 ? "s" : "")}.";
+            }
+            if (Research.Available(s, e, tab).Any()) return null;
+            return "La suite de ce domaine dépend de vos recherches dans les autres domaines.";
+        }
+
+        // ---------------- Mise à jour ----------------
+
+        void Update()
+        {
+            if (!Mathf.Approximately(viewport.rect.width, laidOutWidth) || !Mathf.Approximately(viewport.rect.height, laidOutHeight)) LayoutGrid();
+            timer -= Time.unscaledDeltaTime;
+            bool slow = timer <= 0;
+            if (slow)
+            {
+                timer = SlowRefresh;
+                if (GridSignature() != gridSignature) { RebuildGrid(); return; } // recherche terminée, centre construit…
+            }
+            RefreshLive(slow);
+        }
+
+        /// <summary>Barres à chaque image ; textes (durées, coûts) à un rythme plus lent.</summary>
+        void RefreshLive(bool texts)
+        {
+            foreach (var t in tabs) Fill(t.Bar, Research.Progress(e));
+            foreach (var c in cards)
+                if (c.Bar != null) Fill(c.Bar, Research.Progress(e, c.Tech));
+            if (!texts) return;
+            RefreshTabs();
+            foreach (var c in cards) RefreshCard(c);
+            RefreshDetail();
+        }
+
+        void RefreshCard(CardView c)
+        {
+            var t = c.Tech;
+            c.Ring.SetActive(t == selected);
+            float progress = Research.Progress(e, t);
+            if (e.researching == t.Id)
+            {
+                bool stalled = Stalled();
+                c.Left.text = stalled ? "EN ATTENTE" : $"EN COURS  {Percent(progress)}";
+                c.Left.color = stalled ? UIKit.Bad : UIKit.Gold;
+                c.Right.text = stalled ? Percent(progress) : GameConfig.Duration(TimeLeft(t));
+                return;
+            }
+            c.Left.text = progress > 0 ? $"Arrêtée à {Percent(progress)}" : GameConfig.Money(t.Cost);
+            c.Left.color = progress > 0 ? UISkin.TextSteel : UISkin.TextWarm;
+            c.Right.text = (progress > 0 ? "reste " : "") + GameConfig.Duration(TimeLeft(t));
         }
 
         void Select(TechDef t)
         {
             selected = t;
-            signature = null; // force la mise à jour du détail
+            RefreshLive(true);
         }
 
-        string Signature()
+        // ---------------- Détail ----------------
+
+        void RefreshDetail()
         {
-            var parts = Research.Techs.Select(t => Research.CanResearch(s, e, t, out var r) ? "1" : r);
-            var labs = string.Join("/", Enum.GetValues(typeof(TechCategory)).Cast<TechCategory>().Select(c => Research.Level(s, e, c)));
-            return $"{selected?.Id}|{e.researching}|{string.Join(",", e.techs)}|{labs}|{string.Join(",", parts)}";
-        }
-
-        void Update() => Refresh(false);
-
-        void Refresh(bool force)
-        {
-            // La recherche en cours vit sur sa carte : barre et temps restant mis à jour à chaque image.
-            if (cards.TryGetValue(e.researching ?? "", out var live))
-            {
-                live.fill.anchorMax = new Vector2(Research.Progress(e), 0);
-                float left = Research.SecondsLeft(s, e);
-                bool stalled = Research.IsStalled(s, e) || float.IsInfinity(left);
-                live.state.text = stalled ? (e.money <= 0 ? "EN ATTENTE : fonds" : "EN ATTENTE") : "EN COURS  " + GameConfig.Duration(left);
-                live.state.color = stalled ? UIKit.Bad : UIKit.Gold;
-            }
-
-            var sig = Signature();
-            if (!force && sig == signature) return;
-            signature = sig;
-
-            foreach (var t in TabTechs)
-            {
-                if (!cards.TryGetValue(t.Id, out var card)) continue;
-                var (frame, state, ring, fill) = card;
-                bool known = Research.Knows(e, t.Id);
-                bool running = e.researching == t.Id;
-                bool can = Research.CanResearch(s, e, t, out var reason);
-                float progress = Research.Progress(e, t);
-                frame.color = known ? KnownColor : running ? ActiveColor : can ? AvailableColor : LockedColor;
-                fill.gameObject.SetActive(!known && (running || progress > 0));
-                fill.anchorMax = new Vector2(running ? Research.Progress(e) : progress, 0);
-                if (known) { state.text = "CONNUE"; state.color = UIKit.Good; }
-                else if (running) { state.text = "EN COURS"; state.color = UIKit.Gold; }
-                else if (progress > 0) { state.text = $"Arrêtée à {progress * 100:0} %"; state.color = UIKit.Gold; }
-                else if (can) { state.text = GameConfig.Money(t.Cost); state.color = UISkin.TextSteel; }
-                else if (reason.StartsWith("Nécessite")) { state.text = "VERROUILLÉE"; state.color = UISkin.TextDim; }
-                else if (reason.StartsWith("Niveau")) { state.text = $"Niveau {t.Level} requis"; state.color = UIKit.Bad; }
-                else { state.text = GameConfig.Money(t.Cost); state.color = UISkin.TextDim; }
-                ring.enabled = selected == t;
-            }
-            RebuildDetail();
-        }
-
-        void RebuildDetail()
-        {
-            UIKit.Clear(detail);
             var t = selected;
             if (t == null) return;
-            var textBox = UIKit.NewRect(detail, "Text");
-            UIKit.Size(textBox, -1, -1, 1);
-            var tv = UIKit.VLayout(textBox, 0);
-            tv.childForceExpandHeight = false;
-            tv.childAlignment = TextAnchor.MiddleLeft;
-            // Trois lignes courtes : nom, effet, puis coût et durée (ou ce qui bloque, en rouge).
-            UIKit.Size(UISkin.Text(textBox, t.Name.ToUpperInvariant(), 26, UISkin.TextWarm, UISkin.FontTitle), 30);
-            UIKit.Size(UISkin.Text(textBox, t.Description, UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody), 28);
-            bool known = Research.Knows(e, t.Id), running = e.researching == t.Id;
+            if (detailFor != t) BuildDetail(t);
+            bool running = e.researching == t.Id;
             bool can = Research.CanResearch(s, e, t, out var why);
-            if (!known)
-            {
-                string cost = Research.Progress(e, t) > 0 ? $"reste {GameConfig.Money(Research.CostLeft(e, t))}" : GameConfig.Money(t.Cost);
-                bool blocked = !running && !can;
-                UIKit.Size(UISkin.Text(textBox, blocked ? why : $"{cost}  •  {GameConfig.Duration(t.Seconds)}",
-                    UIMetrics.TextMin, blocked ? UIKit.Bad : UISkin.TextDim, UISkin.FontBold), 28);
-            }
+            if (startButton != null) startButton.interactable = can;
 
-            if (known) return; // l'état « CONNUE » est déjà sur la carte : pas de bouton inutile
-            if (running)
-            {
-                UIKit.Size(UISkin.Button(detail, "ARRÊTER", () => { Research.Stop(e); signature = null; }, fontSize: 26, wings: false), -1, 230);
-            }
+            detailInfo.text = (Research.Progress(e, t) > 0 ? "Reste " : "") +
+                              $"{GameConfig.Money(Research.CostLeft(e, t))}  •  {GameConfig.Duration(TimeLeft(t))}";
+
+            // Dernière ligne : ce qui bloque, sinon ce que la technologie ouvre ensuite.
+            var current = Research.Get(e.researching);
+            if (running && Stalled())
+                Last(e.money <= 0 ? "En attente : vos caisses sont vides." : "En attente : il manque des centres de recherche.", UIKit.Bad);
+            else if (!running && current != null)
+                Last($"Une seule recherche à la fois : {current.Name} ({Research.CategoryName(current.Category)})" +
+                     (Stalled() ? " est en attente." : $" se termine dans {GameConfig.Duration(Research.SecondsLeft(s, e))}."), UIKit.Gold);
+            else if (!running && !can)
+                Last(why, UIKit.Bad);
             else
             {
-                var b = UISkin.Button(detail, "RECHERCHER", () => { if (Research.Start(s, e, t)) signature = null; }, primary: true, fontSize: 28, wings: false);
-                b.interactable = can;
-                UIKit.Size(b, -1, 230);
+                var next = Research.LeadsTo(t).Where(x => !Research.Knows(e, x.Id)).Select(x => x.Name).ToList();
+                Last(next.Count == 0 ? "" : "Mène à : " + string.Join(", ", next.Take(3)) + (next.Count > 3 ? $" (+{next.Count - 3})" : ""), UISkin.TextDim);
             }
         }
 
-        // ---------------- Captures automatiques ----------------
+        void Last(string text, Color color)
+        {
+            detailLast.gameObject.SetActive(text != ""); // sans cette ligne, les deux autres se recentrent
+            detailLast.text = text;
+            detailLast.color = color;
+        }
 
+        void BuildDetail(TechDef t)
+        {
+            detailFor = t;
+            startButton = null;
+            UIKit.Clear(detail);
+
+            var box = UIKit.NewRect(detail, "Text");
+            UIKit.Size(box, -1, -1, 1);
+            UIKit.VLayout(box, 0, 0, TextAnchor.MiddleLeft);
+            var top = UIKit.Row(box, 36, 24);
+            top.GetComponent<LayoutElement>().flexibleHeight = 0;
+            UISkin.Text(top, t.Name.ToUpperInvariant(), 28, UISkin.TextWarm, UISkin.FontTitle).horizontalOverflow = HorizontalWrapMode.Overflow;
+            detailInfo = UISkin.Text(top, "", 26, UISkin.TextSteel, UISkin.FontBold);
+            detailInfo.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIKit.Size(UISkin.Text(box, Effect(t, false), UIMetrics.TextMin, UISkin.TextSteel), 30);
+            detailLast = UISkin.Text(box, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBold);
+            UIKit.Size(detailLast, 30);
+
+            if (e.researching == t.Id)
+                UIKit.Size(UISkin.Button(detail, "ARRÊTER", () => { Research.Stop(e); RebuildGrid(); }, fontSize: 28, wings: false), -1, 250);
+            else
+            {
+                startButton = UISkin.Button(detail, "RECHERCHER", () => { if (Research.Start(s, e, t)) RebuildGrid(); }, primary: true, fontSize: 28, wings: false);
+                UIKit.Size(startButton, -1, 250);
+            }
+        }
+
+        // ---------------- Outils ----------------
+
+        bool Stalled() => Research.IsStalled(s, e);
+        static string Percent(float p) => $"{Mathf.FloorToInt(p * 100)} %";
+
+        /// <summary>Durée réelle restante d'une technologie, avec les centres actuels et l'avancement déjà acquis.</summary>
+        float TimeLeft(TechDef t)
+        {
+            float speed = Research.Speed(s, e, t);
+            return speed <= 0 ? float.PositiveInfinity : t.Seconds * (1 - Research.Progress(e, t)) / speed;
+        }
+
+        /// <summary>
+        /// Ce que fait une technologie, sans la phrase « Demande… » : tout ce qui est affiché ici a déjà ses prérequis.
+        /// En version courte (cartes), seulement la première phrase.
+        /// </summary>
+        static string Effect(TechDef t, bool brief)
+        {
+            string text = t.Description.Replace(" M hab", "\u00A0M\u00A0hab"); // jamais « 16 » et « M hab. » sur deux lignes
+            int cut = text.IndexOf(". Demande", StringComparison.Ordinal);
+            if (cut >= 0) text = text.Substring(0, cut + 1);
+            for (int i = 0; brief && i + 2 < text.Length; i++)
+                if (text[i] == '.' && text[i + 1] == ' ' && char.IsUpper(text[i + 2])) return text.Substring(0, i + 1);
+            return text;
+        }
+
+        /// <summary>Illustration de la technologie ; à défaut, le bâtiment ou le vaisseau débloqué, puis l'emblème du domaine.</summary>
+        static Sprite TechSprite(TechDef t)
+        {
+            var pic = ResearchSkin.Icon(t);
+            if (pic == null && t.Buildings.Length > 0) pic = UISkin.Sprite("bat_" + GameConfig.Buildings[t.Buildings[0]].Sprite);
+            if (pic == null && t.Units.Length > 0 && GameConfig.Units[t.Units[0]].Icon != null) pic = UISkin.Sprite("vaisseau_" + GameConfig.Units[t.Units[0]].Icon);
+            return pic != null ? pic : EmblemSprite(t.Category);
+        }
+
+        static Sprite EmblemSprite(TechCategory c)
+        {
+            var emblem = ResearchSkin.CategoryIcon(c);
+            return emblem != null ? emblem : CentreSprite(c);
+        }
+
+        static Sprite CentreSprite(TechCategory c) => UISkin.Sprite("bat_" + GameConfig.Buildings[Research.CentreOf(c)].Sprite);
+
+        static Image Picture(Transform parent, Sprite sprite)
+        {
+            var img = UIKit.NewRect(parent, "Picture").gameObject.AddComponent<Image>();
+            img.sprite = sprite;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        /// <summary>Barre de progression : rainure sombre et remplissage doré (voir Fill).</summary>
+        static (RectTransform back, Image fill) Bar(Transform parent)
+        {
+            var back = UIKit.Panel(parent, BarBack, "Bar");
+            back.raycastTarget = false;
+            var fill = UIKit.NewRect(back.transform, "Fill").gameObject.AddComponent<Image>();
+            fill.color = UIKit.Gold;
+            fill.raycastTarget = false;
+            UIKit.Stretch(fill.rectTransform, 2, 2, 2, 2);
+            var shine = UIKit.NewRect(fill.transform, "Shine").gameObject.AddComponent<Image>(); // reflet sur la moitié haute
+            shine.color = new Color(1f, 1f, 1f, 0.3f);
+            shine.raycastTarget = false;
+            UIKit.Stretch(shine.rectTransform).anchorMin = new Vector2(0, 0.55f);
+            return (back.rectTransform, fill);
+        }
+
+        static Sprite selectionRing;
+
+        /// <summary>Liseré de sélection étirable : trait clair aux coins coupés, avec une lueur vers l'intérieur.</summary>
+        static Sprite SelectionRing
+        {
+            get
+            {
+                if (selectionRing != null) return selectionRing;
+                const int size = 128, border = 56;   // 2 pixels par unité d'écran
+                const float cut = 28f, line = 6f, glow = 36f;
+                var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+                var pixels = new Color[size * size];
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        // Distance au bord droit le plus proche, puis au coin coupé.
+                        float dx = Mathf.Min(x + 0.5f, size - x - 0.5f), dy = Mathf.Min(y + 0.5f, size - y - 0.5f);
+                        float d = Mathf.Min(Mathf.Min(dx, dy), (dx + dy - cut) * 0.7071f);
+                        float stroke = Mathf.Clamp01(d + 0.5f) * Mathf.Clamp01(line - d + 0.5f);
+                        float halo = d > 0 ? 0.45f * Mathf.Pow(Mathf.Clamp01(1 - (d - line) / glow), 2) : 0;
+                        pixels[y * size + x] = new Color(1f, 0.94f, 0.8f, Mathf.Max(stroke, halo));
+                    }
+                tex.SetPixels(pixels);
+                tex.Apply();
+                return selectionRing = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 200, 0,
+                    SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+            }
+        }
+
+        static void Fill(Image bar, float progress) => bar.rectTransform.anchorMax = new Vector2(progress, 1);
+
+        /// <summary>Bande horizontale à une distance donnée du haut (right &lt; 0 : même marge qu'à gauche).</summary>
+        static void FromTop(RectTransform rt, float top, float height, float left, float right = -1)
+        {
+            rt.anchorMin = new Vector2(0, 1);
+            rt.anchorMax = new Vector2(1, 1);
+            rt.pivot = new Vector2(0.5f, 1);
+            rt.offsetMin = new Vector2(left, -top - height);
+            rt.offsetMax = new Vector2(right < 0 ? -left : -right, -top);
+        }
+
+        /// <summary>Bande horizontale à une distance donnée du bas.</summary>
+        static void FromBottom(RectTransform rt, float bottom, float height, float left, float right = -1)
+        {
+            rt.anchorMin = new Vector2(0, 0);
+            rt.anchorMax = new Vector2(1, 0);
+            rt.pivot = new Vector2(0.5f, 0);
+            rt.offsetMin = new Vector2(left, bottom);
+            rt.offsetMax = new Vector2(right < 0 ? -left : -right, bottom + height);
+        }
+
+        // ---------------- Accès direct (radars, captures automatiques) ----------------
+
+        /// <summary>
+        /// Ouvre le domaine d'une technologie et la choisit si elle est affichée. Verrouillée ou déjà connue,
+        /// elle n'a pas de carte : on montre simplement son domaine.
+        /// </summary>
         public void DebugSelect(string id)
         {
             var t = Research.Get(id);
-            if (t != null && t.Category != tab) ShowTab(t.Category);
-            Select(t);
-            ScrollTo(selected);
-        }
-
-        /// <summary>Fait défiler l'arbre pour montrer une technologie.</summary>
-        void ScrollTo(TechDef t)
-        {
             if (t == null) return;
-            Canvas.ForceUpdateCanvases();
-            var view = viewportRect.rect.size;
-            var pos = CardPos(t);
-            float maxX = Mathf.Max(0, tree.sizeDelta.x - view.x), maxY = Mathf.Max(0, tree.sizeDelta.y - view.y);
-            tree.anchoredPosition = new Vector2(-Mathf.Clamp(pos.x + CardW * 0.5f - view.x * 0.5f, 0, maxX),
-                                                Mathf.Clamp(-pos.y + CardH * 0.5f - view.y * 0.5f, 0, maxY));
+            if (t.Category != tab) ShowTab(t.Category);
+            var card = cards.FirstOrDefault(c => c.Tech == t);
+            if (card == null) return;
+            Select(t);
+            LayoutGrid();
+            ScrollTo(-card.Rect.anchoredPosition.y + (CardH - viewport.rect.height) * 0.5f);
         }
     }
 }

@@ -28,7 +28,10 @@ namespace GalacticTactics.Tests
                 (BuildingType.UsineBlindes, 11), (BuildingType.BouclierPlanetaire, 12), (BuildingType.RechercheBatiments, 13),
                 (BuildingType.RechercheVaisseaux, 14), (BuildingType.RechercheBlindes, 15), (BuildingType.Immeubles, 16),
                 (BuildingType.FermeHydroponique, 17), (BuildingType.CentraleFusion, 18), (BuildingType.Stade, 19),
-                (BuildingType.GrandeMaison, 20), (BuildingType.CantinePublique, 21));
+                (BuildingType.GrandeMaison, 20), (BuildingType.CantinePublique, 21),
+                (BuildingType.StationDefense, 22), (BuildingType.QuartierAffaires, 23), (BuildingType.PlaceBoursiere, 24),
+                (BuildingType.ChantierModulaire, 25), (BuildingType.ChantierAutomatise, 26), (BuildingType.ChantierNano, 27),
+                (BuildingType.UsineMontage, 28), (BuildingType.UsineRobotisee, 29), (BuildingType.UsineNano, 30));
         }
 
         [Test]
@@ -90,6 +93,14 @@ namespace GalacticTactics.Tests
             GameRules.Build(s, cap, BuildingType.Parc);
             GameRules.Recruit(s, cap, UnitType.Chasseur);
             TestGame.Run(s, 120f);
+            // JsonUtility peut perdre le dernier chiffre (le 17e) d'un double : valeurs rondes pour comparer les textes.
+            foreach (var e in s.empires) e.money = Math.Round(e.money, 2);
+            foreach (var st in s.stars) st.population = Math.Round(st.population);
+
+            // Montants entiers : JsonUtility peut changer la dernière décimale d'un double (sans effet en jeu),
+            // ce qui fausserait la comparaison exacte des textes plus bas.
+            foreach (var e in s.empires) e.money = System.Math.Floor(e.money);
+            foreach (var st in s.stars) st.population = System.Math.Floor(st.population);
 
             string json = UnityEngine.JsonUtility.ToJson(s);
             var back = UnityEngine.JsonUtility.FromJson<GameState>(json);

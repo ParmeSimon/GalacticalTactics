@@ -23,7 +23,8 @@ namespace GalacticTactics.UI
         GameState s;
         FleetData fleet;
         Action onClose;
-        Text title;
+        Text title, cargoText;
+        Button embarkButton, disembarkButton;
         RectTransform grid;
         GameObject stage;
         string signature;
@@ -59,6 +60,16 @@ namespace GalacticTactics.UI
             UIKit.HLayout(head, UIMetrics.TouchGap);
             title = UISkin.Text(head, "", 34, UISkin.TextSteel, UISkin.FontTitle);
             UIKit.Size(title, -1, -1, 1);
+            // Soutes : blindés à bord, embarqués depuis la garnison d'une de vos planètes (ou rendus à celle-ci).
+            if (Equipment.Capacity(s.Empire(fleet.ownerId), fleet) > 0)
+            {
+                cargoText = UISkin.Text(head, "", 26, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleRight);
+                UIKit.Size(cargoText, -1, 330);
+                embarkButton = UISkin.Button(head, "EMBARQUER", () => { GameRules.Embark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
+                UIKit.Size(embarkButton, -1, 230);
+                disembarkButton = UISkin.Button(head, "DÉBARQUER", () => { GameRules.Disembark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
+                UIKit.Size(disembarkButton, -1, 230);
+            }
             UIKit.Size(UISkin.Button(head, "FERMER", () => onClose?.Invoke(), fontSize: 26, wings: false), -1, 170);
 
             // Cartes des types de vaisseaux (défilement vertical si la flotte est très variée).
@@ -86,7 +97,18 @@ namespace GalacticTactics.UI
             Rebuild();
         }
 
-        string Signature() => string.Join(",", fleet.Ships.Select(t => ((int)t).ToString()))
+        /// <summary>Blindés à bord et boutons des soutes : on n'embarque et ne débarque qu'en orbite d'une de ses planètes.</summary>
+        void RefreshCargo()
+        {
+            if (cargoText == null) return;
+            int cap = Equipment.Capacity(s.Empire(fleet.ownerId), fleet);
+            cargoText.text = $"BLINDÉS À BORD  {fleet.CargoCount} / {cap}";
+            var home = GameRules.HomeOrbit(s, fleet);
+            embarkButton.interactable = home != null && home.armored > 0 && GameRules.FreeCargo(s, fleet) > 0;
+            disembarkButton.interactable = home != null && fleet.CargoCount > 0;
+        }
+
+        string Signature() => string.Join(",", fleet.Ships.Select(t => ((int)t).ToString())) + "|" + string.Join(",", fleet.cargo ?? new List<UnitType>())
                               + string.Concat(fleet.Ships.Distinct().Select(t => "|" + Stats(t)));
 
         /// <summary>Caractéristiques d'un vaisseau avec son équipement (missiles, boucliers, modules).</summary>
@@ -102,7 +124,8 @@ namespace GalacticTactics.UI
             ClearStage();
             UIKit.Clear(grid);
 
-            title.text = "FLOTTE";
+            title.text = fleet.CargoCount > 0 ? $"FLOTTE  •  {GameRules.GroundComposition(fleet.cargo)} à bord" : "FLOTTE";
+            RefreshCargo();
 
             stage = new GameObject("FleetPreviewStage");
             stage.transform.position = StageOrigin;
@@ -196,6 +219,7 @@ namespace GalacticTactics.UI
             checkTimer = 0.5f;
             if (!s.fleets.Contains(fleet)) { onClose?.Invoke(); return; } // flotte disparue (colonie fondée, détruite…)
             if (Signature() != signature) Rebuild();
+            RefreshCargo();
         }
 
         void ClearStage()

@@ -7,21 +7,32 @@ namespace GalacticTactics.UI
 {
     /// <summary>
     /// Cinématique d'ouverture (StreamingAssets/intro.mp4, rendue dans Blender) jouée en plein écran au lancement,
-    /// par-dessus le hub qui se prépare derrière. Tant qu'elle se charge, le hub (et sa planète) reste visible :
-    /// jamais d'écran noir. Un toucher la passe.
+    /// par-dessus le hub qui se prépare derrière. Dès la première image du jeu, rien d'autre n'est visible :
+    /// pendant que la vidéo se charge, on montre sa première image (StreamingAssets/intro.jpg, à refaire si la vidéo change),
+    /// donc ni hub ni écran noir. Aucun texte par-dessus. Un toucher la passe.
     /// </summary>
     public class IntroPlayer : MonoBehaviour
     {
         VideoPlayer player;
         RenderTexture texture;
         GameObject overlay;
-        bool done;
+        RawImage screen;
+        Texture2D poster;
+        bool done, started;
+        float waited;
+        const float LoadTimeout = 8f; // vidéo jamais prête : on laisse entrer le joueur
 
         public static void PlayIfAvailable()
         {
             foreach (var a in System.Environment.GetCommandLineArgs())
                 if (a == "-autoshot" || a == "-nointro") return;
+            // iPhone : H.264 décodé par le matériel (AVFoundation). Ailleurs (éditeur Windows compris) : VP8,
+            // décodé par Unity lui-même — le décodeur H.264 de Windows cale après quelques images.
+#if UNITY_IOS && !UNITY_EDITOR
             string path = Path.Combine(Application.streamingAssetsPath, "intro.mp4");
+#else
+            string path = Path.Combine(Application.streamingAssetsPath, "intro.webm");
+#endif
 #if !UNITY_ANDROID
             if (!File.Exists(path)) return;
 #endif
@@ -31,6 +42,7 @@ namespace GalacticTactics.UI
         void Play(string path)
         {
             DontDestroyOnLoad(gameObject);
+            ShowPoster(Path.ChangeExtension(path, ".jpg"));
             player = gameObject.AddComponent<VideoPlayer>();
             player.playOnAwake = false;
             player.source = VideoSource.Url;
@@ -39,7 +51,17 @@ namespace GalacticTactics.UI
             player.audioOutputMode = VideoAudioOutputMode.None;
             player.isLooping = false;
             player.skipOnDrop = true;
-            player.prepareCompleted += _ => Show();
+            player.waitForFirstFrame = true;
+            // Horloge indépendante de Time.timeScale et de l'audio : sans piste son, l'horloge DSP peut ne jamais avancer.
+            player.timeUpdateMode = VideoTimeUpdateMode.UnscaledGameTime;
+            // La texture cible doit exister avant la préparation (la changer après peut figer le décodeur).
+            texture = new RenderTexture(1920, 1080, 0);
+            texture.Create();
+            player.targetTexture = texture;
+            player.prepareCompleted += _ => { if (!done) { started = true; player.Play(); } };
+            // La vidéo ne remplace l'image fixe qu'une fois sa première image réellement décodée (sinon : éclair noir).
+            player.sendFrameReadyEvents = true;
+            player.frameReady += OnFirstFrame;
             player.loopPointReached += _ => Finish();
             player.errorReceived += (_, message) =>
             {
@@ -49,13 +71,23 @@ namespace GalacticTactics.UI
             player.Prepare();
         }
 
-        /// <summary>Vidéo prête : plein écran au-dessus de toute l'interface, sans bandes noires.</summary>
-        void Show()
+        void OnFirstFrame(VideoPlayer p, long frame)
         {
-            if (done) return;
-            texture = new RenderTexture((int)player.width, (int)player.height, 0);
-            player.targetTexture = texture;
+            p.sendFrameReadyEvents = false;
+            p.frameReady -= OnFirstFrame;
+            if (!done) SetPicture(texture);
+        }
 
+        void SetPicture(Texture t)
+        {
+            screen.texture = t;
+            screen.enabled = true;
+            screen.GetComponent<AspectRatioFitter>().aspectRatio = (float)t.width / t.height;
+        }
+
+        /// <summary>Plein écran au-dessus de toute l'interface, sans bandes noires, avec la première image de la vidéo.</summary>
+        void ShowPoster(string posterPath)
+        {
             overlay = new GameObject("IntroVideo", typeof(Canvas), typeof(GraphicRaycaster));
             DontDestroyOnLoad(overlay);
             var canvas = overlay.GetComponent<Canvas>();
@@ -68,28 +100,49 @@ namespace GalacticTactics.UI
 
             var video = new GameObject("Video", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
             video.transform.SetParent(overlay.transform, false);
-            var raw = video.GetComponent<RawImage>();
-            raw.texture = texture;
-            raw.raycastTarget = false;
-            var fitter = video.GetComponent<AspectRatioFitter>();
-            fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
-            fitter.aspectRatio = (float)player.width / player.height;
+            screen = video.GetComponent<RawImage>();
+            screen.raycastTarget = false;
+            screen.enabled = false; // noir si l'image manque
+            video.GetComponent<AspectRatioFitter>().aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            if (!File.Exists(posterPath)) return;
+            poster = new Texture2D(2, 2, TextureFormat.RGB24, false);
+            if (poster.LoadImage(File.ReadAllBytes(posterPath), true)) SetPicture(poster);
+        }
 
-            var hint = new GameObject("Passer", typeof(RectTransform), typeof(Text));
-            hint.transform.SetParent(overlay.transform, false);
-            var ht = (RectTransform)hint.transform;
-            ht.anchorMin = ht.anchorMax = ht.pivot = new Vector2(1, 0);
-            ht.anchoredPosition = new Vector2(-30, 24);
-            ht.sizeDelta = new Vector2(500, 50);
-            var text = hint.GetComponent<Text>();
-            text.text = "Touchez pour passer";
-            text.font = UISkin.FontBody;
-            text.fontSize = 26;
-            text.alignment = TextAnchor.LowerRight;
-            text.color = new Color(1, 1, 1, 0.55f);
-            text.raycastTarget = false;
+        // Garde-fou : si le décodeur cale (image figée), on ferme la cinématique au lieu de bloquer le joueur.
+        // Les longues images du démarrage (chargement du hub, shaders) ne comptent pas : delta plafonné.
+        long lastFrame = -1;
+        float stalledFor;
+        bool restarted;
 
-            player.Play();
+        void Update()
+        {
+            if (done) return;
+            if (!started)
+            {
+                waited += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                if (waited > LoadTimeout)
+                {
+                    Debug.LogWarning("Cinématique : jamais prête, on passe.");
+                    Finish();
+                }
+                return;
+            }
+            if (player.frame != lastFrame) { lastFrame = player.frame; stalledFor = 0; return; }
+            stalledFor += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            if (stalledFor > 1.5f && !restarted)
+            {
+                restarted = true;
+                Debug.LogWarning($"Cinématique : bloquée à l'image {lastFrame} (time={player.time:0.00}, isPlaying={player.isPlaying}, " +
+                                 $"isPrepared={player.isPrepared}, frames={player.frameCount}, timeScale={Time.timeScale}) : relance.");
+                player.Pause();
+                player.Play();
+            }
+            else if (stalledFor > 4f)
+            {
+                Debug.LogWarning($"Cinématique : toujours figée à l'image {lastFrame} (time={player.time:0.00}) : fermeture.");
+                Finish();
+            }
         }
 
         RectTransform Stretch(GameObject go)
@@ -109,6 +162,7 @@ namespace GalacticTactics.UI
             if (overlay != null) Destroy(overlay);
             if (player != null) player.Stop();
             if (texture != null) texture.Release();
+            if (poster != null) Destroy(poster);
             Destroy(gameObject);
         }
     }

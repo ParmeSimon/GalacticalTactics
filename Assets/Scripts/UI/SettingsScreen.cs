@@ -22,10 +22,12 @@ namespace GalacticTactics.UI
             cols.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.UpperLeft;
 
             var game = Column(cols, "JEU");
-            ToggleRow(game, "Simuler les combats", GameSettings.SimulateBattles, x => GameSettings.SimulateBattles = x);
-            var help = UISkin.Text(game, "Oui : la bataille se règle d'elle-même, seul le bilan s'affiche.\n"
-                + "Non : vous commandez vos vaisseaux dans la vue de bataille.", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.UpperLeft);
-            UIKit.Size(help, 100);
+            UIKit.Size(UISkin.Text(game, "Simuler les combats", UIMetrics.TextBody, UISkin.TextWarm, UISkin.FontBold), 36);
+            ToggleRow(game, "Spatiaux", GameSettings.SimulateSpaceBattles, x => GameSettings.SimulateSpaceBattles = x);
+            ToggleRow(game, "Terrestres", GameSettings.SimulateGroundBattles, x => GameSettings.SimulateGroundBattles = x);
+            var help = UISkin.Text(game, "Oui : le combat se règle de lui-même, seul le bilan s'affiche.\n"
+                + "Non : vous commandez vos vaisseaux, ou vos blindés au sol.", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.UpperLeft);
+            UIKit.Size(help, 70);
 
             var sound = Column(cols, "SON");
             VolumeRow(sound, "Général", GameSettings.MasterVolume, x => GameSettings.MasterVolume = x);

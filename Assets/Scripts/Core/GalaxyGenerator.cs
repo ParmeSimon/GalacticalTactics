@@ -11,7 +11,11 @@ namespace GalacticTactics.Core
     /// </summary>
     public static class GalaxyGenerator
     {
-        public static GameState Create(GameSetup setup)
+        /// <summary>
+        /// Crée la partie. Pur calcul, sans appel au moteur : peut tourner en arrière-plan (écran de chargement).
+        /// onEmpire(prêts, total) : appelé, sur le même fil, après chaque empire installé (c'est le plus long).
+        /// </summary>
+        public static GameState Create(GameSetup setup, Action<int, int> onEmpire = null)
         {
             var rng = new System.Random(setup.seed);
             var dims = GameConfig.GalaxyDimensions;
@@ -25,7 +29,7 @@ namespace GalacticTactics.Core
             };
 
             PlaceStars(state, setup.starCount, rng);
-            CreateEmpires(state, setup.playerRaceId, rng);
+            CreateEmpires(state, setup.playerRaceId, rng, onEmpire);
             Constellations.Assign(state, rng); // noms « Sol 1 », « Orion 4 »… une fois les capitales placées
             return state;
         }
@@ -102,7 +106,7 @@ namespace GalacticTactics.Core
             return StarClass.Bleue;
         }
 
-        static void CreateEmpires(GameState s, string playerRaceId, System.Random rng)
+        static void CreateEmpires(GameState s, string playerRaceId, System.Random rng, Action<int, int> onEmpire)
         {
             var diff = DifficultyCatalog.Get(s.difficulty);
             // Toutes les races à chaque partie : le joueur et ses rivaux.
@@ -142,6 +146,7 @@ namespace GalacticTactics.Core
                     money = isPlayer ? diff.StartMoney : diff.AiStartMoney,
                     isPlayer = isPlayer,
                     capitalStarId = capital.id,
+                    aiTimer = i * 0.7f, // les rivaux ne réfléchissent pas tous à la même image
                 };
                 empire.techs.AddRange(Research.StartingTechs);
                 s.empires.Add(empire);
@@ -205,6 +210,7 @@ namespace GalacticTactics.Core
                         starId = capital.id,
                     });
                 }
+                onEmpire?.Invoke(i + 1, races.Count);
             }
             s.playerEmpireId = 0;
         }

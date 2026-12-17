@@ -45,6 +45,16 @@ namespace GalacticTactics.UI
 
         public static string Hex(Color c) => ColorUtility.ToHtmlStringRGB(c);
 
+        /// <summary>« VERSION 1.0 (2) » : version et numéro de build des Player Settings (voir BuildNumberStamp).</summary>
+        public static string VersionText
+        {
+            get
+            {
+                var build = Resources.Load<TextAsset>("build_number");
+                return $"VERSION {Application.version}" + (build != null ? $" ({build.text.Trim()})" : "");
+            }
+        }
+
         public static RectTransform CreateCanvas()
         {
             var go = new GameObject("UI", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -100,10 +110,14 @@ namespace GalacticTactics.UI
             return img;
         }
 
+        /// <summary>
+        /// Voile sur tout l'écran, encoche et barre du bas comprises ; ce qu'on met dedans reste dans la zone sûre.
+        /// </summary>
         public static Image Overlay(Transform parent, Color color)
         {
             var rt = Stretch(NewRect(parent, "Overlay"));
-            var img = rt.gameObject.AddComponent<Image>();
+            var img = rt.gameObject.AddComponent<FullScreenImage>();
+            img.raycastPadding = Vector4.one * -FullScreenImage.Bleed; // bloque aussi les touchers sur les bords
             img.color = color;
             return img;
         }
@@ -256,6 +270,37 @@ namespace GalacticTactics.UI
             rt.anchorMin = new Vector2(last.xMin / screen.x, last.yMin / screen.y);
             rt.anchorMax = new Vector2(last.xMax / screen.x, last.yMax / screen.y);
             rt.offsetMin = rt.offsetMax = Vector2.zero;
+        }
+    }
+
+    /// <summary>
+    /// Image dont les bords se prolongent au-delà de son cadre : couvre l'écran entier même à l'intérieur de la zone sûre.
+    /// Le dessin (un dégradé par exemple) garde sa place, seule la couleur de ses bords est étirée.
+    /// </summary>
+    public class FullScreenImage : Image
+    {
+        public const float Bleed = 400f; // plus que l'encoche, en unités d'interface
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            var r = GetPixelAdjustedRect();
+            var uv = overrideSprite != null ? UnityEngine.Sprites.DataUtility.GetOuterUV(overrideSprite) : new Vector4(0, 0, 1, 1);
+            for (int y = 0; y < 4; y++)
+                for (int x = 0; x < 4; x++)
+                {
+                    var at = new Vector3(x < 2 ? r.xMin : r.xMax, y < 2 ? r.yMin : r.yMax);
+                    if (x == 0) at.x -= Bleed; else if (x == 3) at.x += Bleed;
+                    if (y == 0) at.y -= Bleed; else if (y == 3) at.y += Bleed;
+                    vh.AddVert(at, color, new Vector2(x < 2 ? uv.x : uv.z, y < 2 ? uv.y : uv.w));
+                }
+            for (int y = 0; y < 3; y++)
+                for (int x = 0; x < 3; x++)
+                {
+                    int i = y * 4 + x;
+                    vh.AddTriangle(i, i + 4, i + 5);
+                    vh.AddTriangle(i + 5, i + 1, i);
+                }
         }
     }
 }

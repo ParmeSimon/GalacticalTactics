@@ -182,7 +182,7 @@ namespace GalacticTactics.Core
         public static int SpeedClass(EmpireData e, UnitType t)
         {
             var u = GameConfig.Units[t];
-            return u.SpeedClass + Mounted(e, u).Sum(m => m.def.Speed);
+            return u.SpeedClass + (u.IsShip ? RaceCatalog.Of(e).ShipSpeedBonus : 0) + Mounted(e, u).Sum(m => m.def.Speed);
         }
 
         /// <summary>Le modèle porte-t-il un module d'invisibilité ?</summary>
@@ -219,7 +219,9 @@ namespace GalacticTactics.Core
         {
             var u = GameConfig.Units[t];
             // Prix d'une commande : une unité, ou toute une escadrille de chasseurs (équipement monté sur chacun).
-            return u.Cost + Mounted(e, u).Sum(m => m.def.Cost * m.slots) * u.Group;
+            // La race ne change que le prix du blindé lui-même, pas celui de son équipement.
+            long price = u.IsShip ? u.Cost : (long)Math.Round(u.Cost * RaceCatalog.Of(e).TankCostMultiplier);
+            return price + Mounted(e, u).Sum(m => m.def.Cost * m.slots) * u.Group;
         }
 
         // ---- Accès par identifiant d'empire (règles qui n'ont que la flotte) ----
@@ -231,6 +233,9 @@ namespace GalacticTactics.Core
             empires.Clear();
             foreach (var e in s.empires) empires[e.id] = e;
         }
+
+        /// <summary>Empire portant cet identifiant dans la partie en cours (null sinon).</summary>
+        public static EmpireData Empire(int id) => empires.TryGetValue(id, out var e) ? e : null;
 
         public static int SpeedClass(int empireId, UnitType t) =>
             empires.TryGetValue(empireId, out var e) ? SpeedClass(e, t) : GameConfig.Units[t].SpeedClass;

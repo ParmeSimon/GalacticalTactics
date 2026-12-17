@@ -57,7 +57,7 @@ namespace GalacticTactics.UI
             UIKit.Size(UISkin.Button(frame.transform, "CHARGER UNE PARTIE", app.ShowLoad, fontSize: UIMetrics.TextButton), 100);
             UIKit.Size(UISkin.Button(frame.transform, "TUTORIEL", app.ShowTutorial, fontSize: UIMetrics.TextButton), 100);
 
-            var version = UISkin.Text(screen, "PROTOTYPE  0.1", 24, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerRight);
+            var version = UISkin.Text(screen, UIKit.VersionText, 24, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerRight);
             UIKit.Place(version.rectTransform, new Vector2(1, 0), new Vector2(-30, 20), new Vector2(300, 34));
 
             ShopScreen.HubPanel(screen, app);
@@ -152,14 +152,26 @@ namespace GalacticTactics.UI
                 "Radar, Super radar, Hyper radar, Radar quantique : chaque amélioration se recherche (domaine vaisseaux) et agrandit la portée de toutes vos planètes.\n\n" +
                 "Au-delà, c'est l'inconnu : vos vaisseaux ont un petit radar pour explorer."),
             ("Les batailles",
-                "Quand une de vos flottes rencontre une flotte ennemie, le jeu se met en pause. L'option « Simuler les combats » (MENU > PARAMÈTRES) décide de la suite :\n\n" +
+                "Quand une de vos flottes rencontre une flotte ennemie, le jeu se met en pause. L'option « Simuler les combats : spatiaux » (MENU > PARAMÈTRES) décide de la suite :\n\n" +
                 "• OUI : seul le résultat s'affiche, calculé avec les caractéristiques de tous les vaisseaux.\n" +
                 "• NON : vous commandez la bataille. Touchez un de vos gros vaisseaux, puis l'espace pour le déplacer ou un ennemi pour l'attaquer. Vos chasseurs se battent tout seuls.\n\n" +
                 "La bataille se termine quand un camp n'a plus de vaisseau. Le vainqueur garde ses survivants."),
+            ("Conquérir une planète",
+                "Embarquez des blindés (fenêtre FLOTTE, en orbite d'une de vos planètes : destroyers, corvettes et vaisseau amiral ont des soutes), puis envoyez la flotte sur une planète ennemie.\n\n" +
+                "Sans défense au sol, elle est à vous. Sinon, vos blindés débarquent : il faut détruire tous les blindés et toutes les stations de défense. L'option « Simuler les combats : terrestres » décide de la suite :\n\n" +
+                "• OUI : seul le résultat s'affiche.\n" +
+                "• NON : touchez un de vos blindés, puis le sol pour l'y envoyer ou un ennemi pour l'attaquer. Les blindés ennemis vous cherchent tout seuls ; une station tire sur le premier blindé qui entre à sa portée."),
+            ("La diplomatie",
+                "Dès qu'un peuple est repéré par vos radars, il apparaît dans DIPLOMATIE, en bas à droite. Au départ, vous êtes en guerre avec tous.\n\n" +
+                "Chaque peuple a une opinion de vous : les cadeaux la font monter, les combats la font baisser. Assez haute, elle permet de signer :\n\n" +
+                "• la paix : plus aucun combat entre vous ;\n" +
+                "• un accord commercial : des revenus en plus ;\n" +
+                "• une alliance : vous voyez ce que voient les radars de leurs planètes.\n\n" +
+                "Un peuple peut aussi vous faire des propositions, ou rompre la paix s'il vous déteste."),
             ("La recherche",
-                "Trois domaines : bâtiments, vaisseaux et blindés. Chaque centre de recherche construit sur vos planètes augmente de 1 le niveau technique de son domaine.\n\n" +
-                "Une technologie de niveau 3 demande 3 centres du domaine ; en avoir plus la rend plus rapide. Son prix est prélevé petit à petit, et une recherche arrêtée garde son avancement.\n\n" +
-                "Bouton RECHERCHE en bas à droite."),
+                "Trois domaines : urbain, spatial et terrestre (blindés). Le bouton RECHERCHE, en bas à droite, montre les technologies que vous pouvez découvrir tout de suite.\n\n" +
+                "Chaque découverte en ouvre de nouvelles. D'autres demandent davantage de centres R&D du domaine : l'écran vous dit quand en construire un. Avoir plus de centres rend aussi les recherches plus rapides.\n\n" +
+                "Une seule recherche à la fois. Son prix est prélevé petit à petit, et une recherche arrêtée garde son avancement."),
             ("Les planètes",
                 "Chaque planète a deux statistiques, de 50 % à 210 % :\n\n" +
                 "• Fabrication : vitesse de construction des bâtiments et des unités.\n" +

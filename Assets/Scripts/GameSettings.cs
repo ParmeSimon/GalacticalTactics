@@ -5,17 +5,25 @@ namespace GalacticTactics
     /// <summary>Préférences du joueur, gardées sur l'appareil (PlayerPrefs), communes à toutes les parties.</summary>
     public static class GameSettings
     {
-        const string SimulateKey = "settings.simulateBattles";
+        const string SimulateKey = "settings.simulateBattles"; // combats spatiaux (nom d'origine, gardé pour les réglages déjà faits)
+        const string SimulateGroundKey = "settings.simulateGroundBattles";
         const string MasterKey = "settings.volume.master";
         const string MusicKey = "settings.volume.music";
         const string EffectsKey = "settings.volume.effects";
         const string MutedKey = "settings.muted";
 
-        /// <summary>Oui : une rencontre se règle d'elle-même et seul le bilan s'affiche. Non : le joueur commande la bataille.</summary>
-        public static bool SimulateBattles
+        /// <summary>Combats spatiaux. Oui : une rencontre se règle d'elle-même et seul le bilan s'affiche. Non : le joueur commande la bataille.</summary>
+        public static bool SimulateSpaceBattles
         {
             get => PlayerPrefs.GetInt(SimulateKey, 1) == 1;
             set => PlayerPrefs.SetInt(SimulateKey, value ? 1 : 0);
+        }
+
+        /// <summary>Combats terrestres (débarquement sur une planète défendue). Oui : bilan seul. Non : le joueur commande ses blindés.</summary>
+        public static bool SimulateGroundBattles
+        {
+            get => PlayerPrefs.GetInt(SimulateGroundKey, 1) == 1;
+            set => PlayerPrefs.SetInt(SimulateGroundKey, value ? 1 : 0);
         }
 
         public static float MasterVolume
