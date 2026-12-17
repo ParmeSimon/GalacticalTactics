@@ -36,21 +36,8 @@ namespace GalacticTactics.Core
             return e.isPlayer ? d.PlayerIncome : d.AiIncome;
         }
 
-        public static double UpkeepPerMin(GameState s, EmpireData e)
-        {
-            double u = 0;
-            foreach (var st in Colonies(s, e.id))
-            {
-                foreach (var b in st.buildings) u += GameConfig.Buildings[b].UpkeepPerMin;
-                foreach (var t in GroundUnits(st)) u += GameConfig.Units[t].UpkeepPerMin;
-            }
-            foreach (var f in s.fleets)
-                if (f.ownerId == e.id)
-                    foreach (var t in f.Ships) u += GameConfig.Units[t].UpkeepPerMin;
-            return u;
-        }
-
-        public static double NetPerMin(GameState s, EmpireData e) => GrossPerMin(s, e) - UpkeepPerMin(s, e);
+        /// <summary>Revenu net par minute : aucun entretien, on ne paie que la construction.</summary>
+        public static double NetPerMin(GameState s, EmpireData e) => GrossPerMin(s, e);
 
         // ---------------- Production ----------------
         // Bâtiments : payés en entier à la pose, construits en un temps fixe (30 s), tous en même temps.
@@ -213,6 +200,53 @@ namespace GalacticTactics.Core
             return true;
         }
 
+        // ---------------- Équipement ----------------
+
+        /// <summary>Unités de ce modèle déjà construites par l'empire (flottes et garnisons), une par une.</summary>
+        public static int UnitsInService(GameState s, EmpireData e, UnitType t) =>
+            s.fleets.Where(f => f.ownerId == e.id).Sum(f => f.Ships.Count(x => x == t))
+            + s.stars.Where(st => st.ownerId == e.id).Sum(st => GroundUnits(st).Count(x => x == t));
+
+        /// <summary>
+        /// Prix pour monter cet équipement sur les unités déjà construites : prix par emplacement x emplacements x unités.
+        /// Retirer un équipement est gratuit, mais rien n'est remboursé.
+        /// </summary>
+        public static long RefitCost(GameState s, EmpireData e, UnitType t, EquipSlot slot, string id)
+        {
+            var eq = Equipment.Get(id);
+            if (eq == null || Equipment.Design(e, t)?.Get(slot) == id) return 0;
+            return eq.Cost * Equipment.Slots(GameConfig.Units[t], slot) * UnitsInService(s, e, t);
+        }
+
+        public static bool CanEquip(GameState s, EmpireData e, UnitType t, EquipSlot slot, string id)
+        {
+            var u = GameConfig.Units[t];
+            if (Equipment.Slots(u, slot) <= 0) return false;
+            if (id != null && !Equipment.Available(e, u, slot).Any(d => d.Id == id)) return false;
+            long cost = RefitCost(s, e, t, slot, id);
+            return cost == 0 || e.money >= cost;
+        }
+
+        /// <summary>
+        /// Monte un équipement (null : aucun) sur un modèle. Les unités déjà construites sont rééquipées et payées tout de suite ;
+        /// les commandes en cours passent au nouveau prix, payé pendant la fabrication.
+        /// </summary>
+        public static bool Equip(GameState s, EmpireData e, UnitType t, EquipSlot slot, string id)
+        {
+            if (!CanEquip(s, e, t, slot, id)) return false;
+            e.money -= RefitCost(s, e, t, slot, id);
+            long before = Equipment.UnitCost(e, t);
+            Equipment.Design(e, t, create: true).Set(slot, id);
+            long change = Equipment.UnitCost(e, t) - before;
+            foreach (var st in s.stars)
+            {
+                if (st.ownerId != e.id) continue;
+                foreach (var q in st.queue)
+                    if (!q.isBuilding && q.unit == t) { q.total += change; q.paid += change; }
+            }
+            return true;
+        }
+
         // ---------------- Radar (amélioration commune à tout l'empire) ----------------
 
         public static RadarDef CurrentRadar(EmpireData e) => GameConfig.Radars[e.radarLevel];
@@ -245,6 +279,7 @@ namespace GalacticTactics.Core
             if (target == null || (target.id == f.starId && !f.IsMoving)) return;
             f.targetStarId = target.id;
             f.moveToPoint = false;
+            f.targetFleetId = 0;
         }
 
         /// <summary>Envoie le vaisseau vers un point de l'espace (il y restera en attente).</summary>
@@ -252,14 +287,57 @@ namespace GalacticTactics.Core
         {
             f.targetStarId = -1;
             f.moveToPoint = true;
+            f.targetFleetId = 0;
             f.tx = point.x;
             f.ty = point.y;
+        }
+
+        /// <summary>
+        /// Vrai si la flotte peut en rejoindre une autre : même empire, et la cible n'est pas un vaisseau colon
+        /// parti fonder une colonie (en s'y joignant, on ferait échouer la colonisation).
+        /// </summary>
+        public static bool CanJoin(GameState s, FleetData f, FleetData target) =>
+            target != null && target != f && target.ownerId == f.ownerId
+            && !(IsLoneColonist(target) && s.Star(target.targetStarId) is { IsOwned: false });
+
+        /// <summary>Envoie la flotte rejoindre une autre de vos flottes, même en mouvement : elle s'y intègre en arrivant.</summary>
+        public static bool OrderJoin(GameState s, FleetData f, FleetData target)
+        {
+            if (!CanJoin(s, f, target)) return false;
+            f.targetStarId = -1;
+            f.moveToPoint = false;
+            f.targetFleetId = target.id;
+            return true;
+        }
+
+        /// <summary>Flotte que celle-ci est en train de rejoindre (null sinon).</summary>
+        public static FleetData JoinTarget(GameState s, FleetData f) =>
+            f.targetFleetId > 0 ? s.fleets.Find(o => o.id == f.targetFleetId) : null;
+
+        /// <summary>La flotte s'intègre à une autre, qui garde sa position et ses ordres.</summary>
+        static void Merge(GameState s, FleetData f, FleetData into)
+        {
+            EnsureShips(into);
+            into.ships.AddRange(f.Ships);
+            into.type = Lead(into);
+            s.fleets.Remove(f);
+            // Ceux qui rejoignaient la flotte absorbée suivent maintenant la flotte fusionnée.
+            foreach (var o in s.fleets)
+                if (o.targetFleetId == f.id) o.targetFleetId = o == into ? 0 : into.id;
+        }
+
+        /// <summary>Anciennes sauvegardes : liste vide = un seul vaisseau, type.</summary>
+        static void EnsureShips(FleetData f)
+        {
+            f.ships ??= new List<UnitType>();
+            if (f.ships.Count == 0) f.ships.Add(f.type);
         }
 
         /// <summary>Position visée par le vaisseau (null s'il n'a pas d'ordre).</summary>
         public static Vector2? Destination(GameState s, FleetData f)
         {
             if (f.moveToPoint) return new Vector2(f.tx, f.ty);
+            if (f.targetFleetId > 0) return JoinTarget(s, f)?.Position;
             var st = s.Star(f.targetStarId);
             return st != null ? st.Position : null;
         }
@@ -370,9 +448,17 @@ namespace GalacticTactics.Core
         {
             var parts = new List<string>();
             foreach (var g in f.Ships.GroupBy(t => t).OrderByDescending(g => GameConfig.Units[g.Key].Hull))
-                parts.Add($"{g.Count()} {GameConfig.Units[g.Key].Name.ToLowerInvariant()}{(g.Count() > 1 ? "s" : "")}");
+                parts.Add($"{g.Count()} {(g.Count() > 1 ? Plural(g.Key) : GameConfig.Units[g.Key].Name.ToLowerInvariant())}");
             return string.Join(", ", parts);
         }
+
+        /// <summary>Nom au pluriel : « corvettes lourdes », « vaisseaux amiraux ».</summary>
+        static string Plural(UnitType t) => t switch
+        {
+            UnitType.VaisseauAmiral => "vaisseaux amiraux",
+            UnitType.VaisseauColon => "vaisseaux colons",
+            _ => GameConfig.Units[t].Name.ToLowerInvariant().Replace(" ", "s ") + "s",
+        };
 
         // ---------------- Simulation ----------------
 
@@ -443,14 +529,30 @@ namespace GalacticTactics.Core
             foreach (var f in s.fleets.ToList())
             {
                 if (!f.IsMoving) continue;
+                var join = JoinTarget(s, f);
+                if (f.targetFleetId > 0 && !CanJoin(s, f, join))
+                {
+                    // La flotte à rejoindre n'existe plus, ou c'est un colon parti fonder une colonie.
+                    f.targetFleetId = 0;
+                    if (f.ownerId == player.id) events.Add($"{FleetName(f)} : plus de flotte à rejoindre, en attente d'ordres.");
+                    continue;
+                }
                 var target = s.Star(f.targetStarId);
-                var dest = f.moveToPoint ? new Vector2(f.tx, f.ty) : target != null ? target.Position : f.Position;
+                var dest = join != null ? join.Position
+                         : f.moveToPoint ? new Vector2(f.tx, f.ty) : target != null ? target.Position : f.Position;
                 float step = FleetSpeed(f) * dt;
                 var toTarget = dest - f.Position;
                 f.starId = -1;
                 if (toTarget.magnitude > step)
                 {
                     f.Position += toTarget.normalized * step;
+                    continue;
+                }
+                if (join != null)
+                {
+                    string name = FleetName(f);
+                    Merge(s, f, join);
+                    if (f.ownerId == player.id) events.Add($"{name} a rejoint sa cible : {FleetName(join)}.");
                     continue;
                 }
                 if (f.moveToPoint || target == null)
@@ -489,28 +591,27 @@ namespace GalacticTactics.Core
             }
             else
             {
-                // Le nouveau vaisseau rejoint la flotte de guerre qui stationne déjà au chantier.
+                // Le nouveau vaisseau rejoint la flotte (même un simple colon, chez le joueur) qui stationne déjà au-dessus de la planète.
                 // Vaisseau colon : il la rejoint aussi chez le joueur (bouton COLONISER pour l'envoyer) ; l'IA garde ses colons seuls.
+                // Chasseurs : toute l'escadrille (5) sort du chantier d'un coup.
                 bool joins = item.unit != UnitType.VaisseauColon || mine;
-                var fleet = !joins ? null : s.fleets.FirstOrDefault(f =>
-                    f.ownerId == st.ownerId && f.starId == st.id && !f.IsMoving && !IsLoneColonist(f));
-                if (fleet != null)
+                int group = GameConfig.Units[item.unit].Group;
+                var fleet = !joins ? null : s.fleets
+                    .Where(f => f.ownerId == st.ownerId && f.starId == st.id && !f.IsMoving && (mine || !IsLoneColonist(f)))
+                    .OrderBy(f => IsLoneColonist(f)) // une flotte de guerre d'abord, sinon un colon seul
+                    .FirstOrDefault();
+                if (fleet == null)
                 {
-                    fleet.ships ??= new List<UnitType>();
-                    if (fleet.ships.Count == 0) fleet.ships.Add(fleet.type);
-                    fleet.ships.Add(item.unit);
-                    fleet.type = Lead(fleet);
+                    fleet = new FleetData { id = s.nextFleetId++, ownerId = st.ownerId, type = item.unit, Position = st.Position, starId = st.id };
+                    s.fleets.Add(fleet);
                 }
-                else
-                {
-                    s.fleets.Add(new FleetData
-                    {
-                        id = s.nextFleetId++, ownerId = st.ownerId, type = item.unit, ships = new List<UnitType> { item.unit },
-                        Position = st.Position, starId = st.id,
-                    });
-                }
+                else EnsureShips(fleet);
+                for (int k = 0; k < group; k++) fleet.ships.Add(item.unit);
+                fleet.type = Lead(fleet);
             }
-            if (mine) events.Add($"{st.name} : {item.Name} terminé.");
+            int made = item.isBuilding ? 1 : GameConfig.Units[item.unit].Group;
+            if (mine) events.Add(made > 1 ? $"{st.name} : escadrille de {made} {item.Name.ToLowerInvariant()}s terminée."
+                                          : $"{st.name} : {item.Name} terminé.");
         }
 
         static void OnArrival(GameState s, FleetData f, StarData star, List<string> events)

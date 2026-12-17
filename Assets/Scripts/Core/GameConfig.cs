@@ -27,7 +27,6 @@ namespace GalacticTactics.Core
         public string Description;
         public long Cost;
         public long IncomePerMin;
-        public long UpkeepPerMin;
         public float BuildSeconds; // à fabrication 100 %
         /// <summary>Un seul exemplaire par planète (sinon on peut en construire plusieurs).</summary>
         public bool Unique = true;
@@ -65,13 +64,18 @@ namespace GalacticTactics.Core
         public string Name;
         public string Description;
         public long Cost;
-        public long UpkeepPerMin;
         public BuildingType RequiredBuilding;
         public bool IsShip;
         public bool IsFighter;     // petit vaisseau (chasseur, super chasseur, intercepteur)
         public int SpeedClass;     // vitesse de base : 6 pour tous les vaisseaux, les propulseurs l'augmentent
         public int Attack, Hull;   // puissance de feu et solidité (combats), sans équipement
         public int MissileSlots, ShieldSlots, ModuleSlots; // emplacements d'équipement (voir Equipment)
+        public int Carry;          // blindés transportés (navires principaux), davantage avec une soute (module cargo)
+
+        /// <summary>Chasseurs : fabriqués par escadrilles de 5 (prix et durée de fabrication pour toute l'escadrille).</summary>
+        public const int FighterGroup = 5;
+        /// <summary>Unités livrées par une commande : 5 pour les chasseurs, 1 sinon.</summary>
+        public int Group => IsFighter ? FighterGroup : 1;
         public string Icon;        // image UI/vaisseau_<Icon>
         public float BuildSeconds; // à fabrication 100 %
 
@@ -81,7 +85,7 @@ namespace GalacticTactics.Core
 
     /// <summary>
     /// Toutes les valeurs d'équilibrage du jeu, au même endroit.
-    /// Le jeu est en temps réel : les revenus et l'entretien sont exprimés par minute de jeu,
+    /// Le jeu est en temps réel : les revenus sont exprimés par minute de jeu (aucun entretien : on ne paie que la construction),
     /// les durées en secondes de jeu (à vitesse x1).
     /// </summary>
     public static class GameConfig
@@ -90,10 +94,8 @@ namespace GalacticTactics.Core
         public const int StartingArmored = 2;
 
         // ---- Rythme de la partie : tous les réglages de vitesse au même endroit ----
-        /// <summary>Multiplicateur des prix des bâtiments, unités et équipements (les tableaux plus bas sont les prix de base).</summary>
+        /// <summary>Multiplicateur des prix des bâtiments, blindés et équipements (prix de base dans les tableaux). Les vaisseaux sont déjà au prix réel.</summary>
         public const float CostScale = 2f;
-        /// <summary>Vaisseaux seulement (colon, chasseurs, navires principaux) : en plus de CostScale.</summary>
-        public const float ShipCostScale = 1.5f;
         /// <summary>Durée des recherches (x3 = trois fois plus long) et leur prix.</summary>
         public const float ResearchTimeScale = 3f, ResearchCostScale = 2f;
         /// <summary>Vitesse des vaisseaux sur la carte (0,4 = 2,5 fois plus lents).</summary>
@@ -115,7 +117,7 @@ namespace GalacticTactics.Core
         static GameConfig()
         {
             foreach (var b in Buildings.Values) b.Cost = (long)(b.Cost * CostScale);
-            foreach (var u in Units.Values) u.Cost = (long)(u.Cost * CostScale * (u.IsShip ? ShipCostScale : 1f));
+            foreach (var u in Units.Values) if (!u.IsShip) u.Cost = (long)(u.Cost * CostScale);
         }
 
         // ---- Radar ----
@@ -181,96 +183,98 @@ namespace GalacticTactics.Core
             {
                 Type = BuildingType.CentreColonie, Name = "Centre de colonie", Sprite = "centre_colonie", Size = 2,
                 Buildable = false, Infrastructure = true,
-                Description = "Cœur de la colonie : couvre les besoins de 1 M hab., énergie +6",
-                Energy = 6, Housing = 1_000_000, Food = 1_000_000, Health = 1_000_000, Security = 1_000_000, Fire = 1_000_000,
+                Description = "Cœur de la colonie : couvre les besoins de 2 M hab., énergie +10",
+                Energy = 10, Housing = 2_000_000, Food = 2_000_000, Health = 2_000_000, Security = 2_000_000, Fire = 2_000_000,
             },
 
             // ---- Infrastructures : les besoins des habitants ----
+            // Peu de gestion : avec le centre (2 M), un seul bâtiment de chaque besoin suffit à une planète normale (10 M).
+            // Les versions débloquées par la recherche couvrent les plus grandes (jusqu'à 21 M) avec un seul bâtiment aussi.
             [BuildingType.Maisons] = new BuildingDef
             {
                 Type = BuildingType.Maisons, Name = "Maisons", Sprite = "maisons", Unique = false, Infrastructure = true,
-                Description = "Logement : 3 M hab.", Cost = 10000, UpkeepPerMin = 200, BuildSeconds = 30,
-                Workers = 20_000, Energy = -1, Housing = 3_000_000,
+                Description = "Logement : 8 M hab.", Cost = 10000, BuildSeconds = 30,
+                Workers = 10_000, Energy = -1, Housing = 8_000_000,
             },
             [BuildingType.Restaurant] = new BuildingDef
             {
                 Type = BuildingType.Restaurant, Name = "Restaurant", Sprite = "restaurant", Unique = false, Infrastructure = true,
-                Description = "Nourriture : 2,5 M hab.", Cost = 12000, UpkeepPerMin = 200, BuildSeconds = 30,
-                Workers = 150_000, Energy = -2, Food = 2_500_000,
+                Description = "Nourriture : 8 M hab.", Cost = 12000, BuildSeconds = 30,
+                Workers = 40_000, Energy = -2, Food = 8_000_000,
             },
             [BuildingType.Hopital] = new BuildingDef
             {
                 Type = BuildingType.Hopital, Name = "Hôpital", Sprite = "hopital", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Santé : 6 M hab.", Cost = 25000, UpkeepPerMin = 400, BuildSeconds = 50,
-                Workers = 200_000, Energy = -3, Health = 6_000_000,
+                Description = "Santé : 20 M hab.", Cost = 25000, BuildSeconds = 50,
+                Workers = 50_000, Energy = -3, Health = 20_000_000,
             },
             [BuildingType.PostePolice] = new BuildingDef
             {
                 Type = BuildingType.PostePolice, Name = "Poste de police", Sprite = "police", Unique = false, Infrastructure = true,
-                Description = "Sécurité : 5 M hab.", Cost = 12000, UpkeepPerMin = 300, BuildSeconds = 30,
-                Workers = 100_000, Energy = -1, Security = 5_000_000,
+                Description = "Sécurité : 20 M hab.", Cost = 12000, BuildSeconds = 30,
+                Workers = 25_000, Energy = -1, Security = 20_000_000,
             },
             [BuildingType.CasernePompiers] = new BuildingDef
             {
                 Type = BuildingType.CasernePompiers, Name = "Caserne de pompiers", Sprite = "pompiers", Unique = false, Infrastructure = true,
-                Description = "Secours : 5 M hab.", Cost = 12000, UpkeepPerMin = 300, BuildSeconds = 30,
-                Workers = 100_000, Energy = -1, Fire = 5_000_000,
+                Description = "Incendie : 20 M hab.", Cost = 12000, BuildSeconds = 30,
+                Workers = 25_000, Energy = -1, Fire = 20_000_000,
             },
             [BuildingType.Parc] = new BuildingDef
             {
                 Type = BuildingType.Parc, Name = "Parc", Sprite = "parc", Unique = false, Infrastructure = true,
-                Description = "Moral : +3", Cost = 6000, UpkeepPerMin = 100, BuildSeconds = 20,
+                Description = "Moral : +3", Cost = 6000, BuildSeconds = 20,
                 Workers = 10_000, Morale = 3,
             },
             [BuildingType.CentraleSolaire] = new BuildingDef
             {
                 Type = BuildingType.CentraleSolaire, Name = "Centrale solaire", Sprite = "solaire", Unique = false, Infrastructure = true,
-                Description = "Énergie : +8", Cost = 15000, UpkeepPerMin = 200, BuildSeconds = 40,
-                Workers = 50_000, Energy = 8,
+                Description = "Énergie : +20", Cost = 15000, BuildSeconds = 40,
+                Workers = 20_000, Energy = 20,
             },
             [BuildingType.CentraleNucleaire] = new BuildingDef
             {
                 Type = BuildingType.CentraleNucleaire, Name = "Centrale nucléaire", Sprite = "nucleaire", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Énergie : +30", Cost = 45000, UpkeepPerMin = 700, BuildSeconds = 90,
-                Workers = 250_000, Energy = 30,
+                Description = "Énergie : +60", Cost = 45000, BuildSeconds = 90,
+                Workers = 60_000, Energy = 60,
             },
 
             // Visuels provisoires : ceux des maisons et du restaurant.
             [BuildingType.GrandeMaison] = new BuildingDef
             {
                 Type = BuildingType.GrandeMaison, Name = "Grande maison", Sprite = "maisons", Unique = false, Infrastructure = true,
-                Description = "Logement : 5 M hab.", Cost = 18000, UpkeepPerMin = 300, BuildSeconds = 40,
-                Workers = 30_000, Energy = -2, Housing = 5_000_000,
+                Description = "Logement : 14 M hab.", Cost = 18000, BuildSeconds = 40,
+                Workers = 15_000, Energy = -2, Housing = 14_000_000,
             },
             [BuildingType.CantinePublique] = new BuildingDef
             {
                 Type = BuildingType.CantinePublique, Name = "Cantine publique", Sprite = "restaurant", Unique = false, Infrastructure = true,
-                Description = "Nourriture : 4,5 M hab.", Cost = 20000, UpkeepPerMin = 300, BuildSeconds = 40,
-                Workers = 180_000, Energy = -3, Food = 4_500_000,
+                Description = "Nourriture : 14 M hab.", Cost = 20000, BuildSeconds = 40,
+                Workers = 50_000, Energy = -3, Food = 14_000_000,
             },
             [BuildingType.Immeubles] = new BuildingDef
             {
                 Type = BuildingType.Immeubles, Name = "Immeubles", Sprite = "immeubles", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Logement : 8 M hab.", Cost = 30000, UpkeepPerMin = 500, BuildSeconds = 60,
-                Workers = 60_000, Energy = -3, Housing = 8_000_000,
+                Description = "Logement : 25 M hab.", Cost = 30000, BuildSeconds = 60,
+                Workers = 25_000, Energy = -3, Housing = 25_000_000,
             },
             [BuildingType.FermeHydroponique] = new BuildingDef
             {
                 Type = BuildingType.FermeHydroponique, Name = "Ferme hydroponique", Sprite = "ferme", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Nourriture : 7 M hab.", Cost = 30000, UpkeepPerMin = 400, BuildSeconds = 60,
-                Workers = 200_000, Energy = -4, Food = 7_000_000,
+                Description = "Nourriture : 25 M hab.", Cost = 30000, BuildSeconds = 60,
+                Workers = 60_000, Energy = -4, Food = 25_000_000,
             },
             [BuildingType.Stade] = new BuildingDef
             {
                 Type = BuildingType.Stade, Name = "Stade", Sprite = "stade", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Moral : +8", Cost = 35000, UpkeepPerMin = 600, BuildSeconds = 70,
-                Workers = 80_000, Energy = -2, Morale = 8,
+                Description = "Moral : +8", Cost = 35000, BuildSeconds = 70,
+                Workers = 30_000, Energy = -2, Morale = 8,
             },
             [BuildingType.CentraleFusion] = new BuildingDef
             {
                 Type = BuildingType.CentraleFusion, Name = "Centrale à fusion", Sprite = "fusion", Size = 2, Unique = false, Infrastructure = true,
-                Description = "Énergie : +70", Cost = 90000, UpkeepPerMin = 1200, BuildSeconds = 140,
-                Workers = 300_000, Energy = 70,
+                Description = "Énergie : +150", Cost = 90000, BuildSeconds = 140,
+                Workers = 80_000, Energy = 150,
             },
 
             // ---- Recherche ----
@@ -278,20 +282,20 @@ namespace GalacticTactics.Core
             [BuildingType.RechercheBatiments] = new BuildingDef
             {
                 Type = BuildingType.RechercheBatiments, Name = "Centre R&D urbain", Sprite = "labo_civil", Unique = false,
-                Description = "Niveau technique urbain +1", Cost = 20000, UpkeepPerMin = 500, BuildSeconds = 45,
-                Workers = 150_000, Energy = -3,
+                Description = "Niveau technique urbain +1", Cost = 20000, BuildSeconds = 45,
+                Workers = 80_000, Energy = -3,
             },
             [BuildingType.RechercheVaisseaux] = new BuildingDef
             {
                 Type = BuildingType.RechercheVaisseaux, Name = "Centre R&D spatial", Sprite = "labo_vaisseaux", Unique = false,
-                Description = "Niveau technique spatial +1", Cost = 25000, UpkeepPerMin = 600, BuildSeconds = 50,
-                Workers = 180_000, Energy = -4,
+                Description = "Niveau technique spatial +1", Cost = 25000, BuildSeconds = 50,
+                Workers = 90_000, Energy = -4,
             },
             [BuildingType.RechercheBlindes] = new BuildingDef
             {
                 Type = BuildingType.RechercheBlindes, Name = "Centre R&D terrestre", Sprite = "labo_militaire", Unique = false,
-                Description = "Niveau technique terrestre +1", Cost = 20000, UpkeepPerMin = 500, BuildSeconds = 45,
-                Workers = 150_000, Energy = -3,
+                Description = "Niveau technique terrestre +1", Cost = 20000, BuildSeconds = 45,
+                Workers = 80_000, Energy = -3,
             },
 
             // ---- Économie et défense ----
@@ -304,20 +308,20 @@ namespace GalacticTactics.Core
             [BuildingType.ChantierSpatial] = new BuildingDef
             {
                 Type = BuildingType.ChantierSpatial, Name = "Chantier spatial", Sprite = "chantier_spatial", Size = 2, Unique = false,
-                Description = "Vaisseaux : +5 000 € / min de production", Cost = 30000, UpkeepPerMin = 1000, BuildSeconds = 60,
-                Workers = 500_000, Energy = -4,
+                Description = "Vaisseaux : +5 000 € / min de production", Cost = 30000, BuildSeconds = 60,
+                Workers = 250_000, Energy = -4,
             },
             [BuildingType.UsineBlindes] = new BuildingDef
             {
                 Type = BuildingType.UsineBlindes, Name = "Usine de blindés", Sprite = "usine", Size = 2, Unique = false,
-                Description = "Blindés : +3 000 € / min de production", Cost = 25000, UpkeepPerMin = 600, BuildSeconds = 50,
-                Workers = 300_000, Energy = -3,
+                Description = "Blindés : +3 000 € / min de production", Cost = 25000, BuildSeconds = 50,
+                Workers = 150_000, Energy = -3,
             },
             [BuildingType.BouclierPlanetaire] = new BuildingDef
             {
                 Type = BuildingType.BouclierPlanetaire, Name = "Bouclier planétaire", Sprite = "bouclier",
-                Description = "Défense (combats à venir)", Cost = 40000, UpkeepPerMin = 1000, BuildSeconds = 80,
-                Workers = 100_000, Energy = -5,
+                Description = "Défense (combats à venir)", Cost = 40000, BuildSeconds = 80,
+                Workers = 50_000, Energy = -5,
             },
         };
 
@@ -327,56 +331,57 @@ namespace GalacticTactics.Core
             [UnitType.Blinde] = new UnitDef
             {
                 Type = UnitType.Blinde, Name = "Blindé léger",
-                Description = "Défend la planète au sol", Cost = 8000, UpkeepPerMin = 300, BuildSeconds = 15,
+                Description = "Défend la planète au sol", Cost = 8000, BuildSeconds = 15,
                 RequiredBuilding = BuildingType.UsineBlindes, IsShip = false,
                 Attack = 4, Hull = 40, MissileSlots = 1, ShieldSlots = 1, ModuleSlots = 1,
             },
             [UnitType.CharLourd] = new UnitDef
             {
                 Type = UnitType.CharLourd, Name = "Char lourd",
-                Description = "Blindage épais, canon lourd", Cost = 20000, UpkeepPerMin = 600, BuildSeconds = 30,
+                Description = "Blindage épais, canon lourd", Cost = 20000, BuildSeconds = 30,
                 RequiredBuilding = BuildingType.UsineBlindes, IsShip = false,
                 Attack = 10, Hull = 120, MissileSlots = 2, ShieldSlots = 2, ModuleSlots = 1,
             },
             [UnitType.Artillerie] = new UnitDef
             {
                 Type = UnitType.Artillerie, Name = "Artillerie mobile",
-                Description = "Frappe de loin, peu protégée", Cost = 24000, UpkeepPerMin = 700, BuildSeconds = 35,
+                Description = "Frappe de loin, peu protégée", Cost = 24000, BuildSeconds = 35,
                 RequiredBuilding = BuildingType.UsineBlindes, IsShip = false,
                 Attack = 18, Hull = 50, MissileSlots = 3, ShieldSlots = 0, ModuleSlots = 1,
             },
             [UnitType.VaisseauColon] = Ship(UnitType.VaisseauColon, "Vaisseau colon", "colon", "Colonise une planète libre",
-                40000, 800, 45, speed: 6, attack: 0, hull: 120, slots: (0, 1, 1)),
+                120000, 45, speed: 6, attack: 0, hull: 120, slots: (0, 1, 1)),
 
             // Tous les vaisseaux vont à la vitesse 6 : seuls les propulseurs (modules) les rendent plus rapides.
             // Petits vaisseaux : ils suivent la vitesse des navires principaux de leur flotte.
-            [UnitType.Chasseur] = Ship(UnitType.Chasseur, "Chasseur", "chasseur", "Petit vaisseau d'escorte, rapide à produire",
-                6000, 150, 12, speed: 6, attack: 4, hull: 20, fighter: true, slots: (1, 0, 1)),
-            [UnitType.SuperChasseur] = Ship(UnitType.SuperChasseur, "Super chasseur", "super_chasseur", "Chasseur lourdement armé",
-                10000, 250, 18, speed: 6, attack: 7, hull: 35, fighter: true, slots: (2, 0, 1)),
-            [UnitType.Intercepteur] = Ship(UnitType.Intercepteur, "Intercepteur", "intercepteur", "Chasse les chasseurs ennemis",
-                9000, 220, 15, speed: 6, attack: 6, hull: 25, fighter: true, slots: (1, 1, 1)),
+            // Chasseurs : par escadrilles de 5 (prix pour l'escadrille, forces par chasseur), sans emplacement de module.
+            [UnitType.Chasseur] = Ship(UnitType.Chasseur, "Chasseur", "chasseur", "Petit vaisseau d'escorte, en escadrille de 5",
+                20000, 30, speed: 6, attack: 3, hull: 15, fighter: true, slots: (1, 0, 0)),
+            [UnitType.SuperChasseur] = Ship(UnitType.SuperChasseur, "Super chasseur", "super_chasseur", "Chasseur lourdement armé, en escadrille de 5",
+                35000, 45, speed: 6, attack: 5, hull: 28, fighter: true, slots: (2, 0, 0)),
+            [UnitType.Intercepteur] = Ship(UnitType.Intercepteur, "Intercepteur", "intercepteur", "Chasse les chasseurs ennemis, en escadrille de 5",
+                60000, 55, speed: 6, attack: 7, hull: 34, fighter: true, slots: (2, 1, 0)), // le meilleur chasseur
 
             // Navires principaux : la flotte avance à la vitesse du plus lent d'entre eux.
             // Du plus faible au plus fort : destroyer, destroyer lourd, corvette, corvette lourde, vaisseau amiral.
             [UnitType.Destroyer] = Ship(UnitType.Destroyer, "Destroyer", "destroyer", "Navire principal de base, le plus léger",
-                22000, 600, 30, speed: 6, attack: 18, hull: 150, slots: (2, 1, 1)),
+                85000, 30, speed: 6, attack: 18, hull: 150, slots: (2, 1, 1), carry: 1),
             [UnitType.DestroyerLourd] = Ship(UnitType.DestroyerLourd, "Destroyer lourd", "destroyer_lourd", "Destroyer blindé, plus de canons",
-                38000, 1000, 45, speed: 6, attack: 30, hull: 260, slots: (3, 1, 2)),
+                105000, 45, speed: 6, attack: 30, hull: 260, slots: (3, 1, 2), carry: 1),
             [UnitType.Corvette] = Ship(UnitType.Corvette, "Corvette", "corvette", "Navire de ligne, gros dégâts",
-                60000, 1600, 70, speed: 6, attack: 55, hull: 500, slots: (4, 2, 2)),
+                150000, 70, speed: 6, attack: 55, hull: 500, slots: (4, 2, 2), carry: 2),
             [UnitType.CorvetteLourde] = Ship(UnitType.CorvetteLourde, "Corvette lourde", "corvette_lourde", "Cuirassé de ligne, très gros dégâts",
-                95000, 2500, 100, speed: 6, attack: 90, hull: 850, slots: (6, 3, 2)),
+                200000, 100, speed: 6, attack: 90, hull: 850, slots: (6, 3, 2), carry: 2),
             [UnitType.VaisseauAmiral] = Ship(UnitType.VaisseauAmiral, "Vaisseau amiral", "amiral", "Le plus puissant navire de la flotte",
-                220000, 5000, 180, speed: 6, attack: 200, hull: 2200, slots: (10, 4, 3)),
+                300000, 180, speed: 6, attack: 200, hull: 2200, slots: (10, 4, 3), carry: 4),
         };
 
-        static UnitDef Ship(UnitType t, string name, string icon, string description, long cost, long upkeep, float seconds,
-            int speed, int attack, int hull, bool fighter = false, (int m, int s, int mod) slots = default) => new()
+        static UnitDef Ship(UnitType t, string name, string icon, string description, long cost, float seconds,
+            int speed, int attack, int hull, bool fighter = false, (int m, int s, int mod) slots = default, int carry = 0) => new()
         {
-            Type = t, Name = name, Icon = icon, Description = description, Cost = cost, UpkeepPerMin = upkeep, BuildSeconds = seconds,
+            Type = t, Name = name, Icon = icon, Description = description, Cost = cost, BuildSeconds = seconds,
             RequiredBuilding = BuildingType.ChantierSpatial, IsShip = true, IsFighter = fighter, SpeedClass = speed,
-            Attack = attack, Hull = hull, MissileSlots = slots.m, ShieldSlots = slots.s, ModuleSlots = slots.mod,
+            Attack = attack, Hull = hull, MissileSlots = slots.m, ShieldSlots = slots.s, ModuleSlots = slots.mod, Carry = carry,
         };
 
         // ---- La galaxie : une seule taille, toutes les races à chaque partie ----

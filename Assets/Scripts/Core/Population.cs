@@ -24,6 +24,11 @@ namespace GalacticTactics.Core
         public float Efficiency;       // rendement des bâtiments qui consomment de l'énergie (0..1)
         public double Housing, Food, Health, Security, Fire;
         public float MoraleBonus;
+
+        /// <summary>Habitants sans emploi, disponibles pour de nouveaux bâtiments (négatif : il en manque).</summary>
+        public double FreeWorkers => WorkersAvailable - WorkersNeeded;
+        /// <summary>Énergie en trop (négatif : il en manque).</summary>
+        public int FreeEnergy => EnergyProduced - EnergyNeeded;
     }
 
     /// <summary>Palier d'impôt : nom, taux et effet sur le moral.</summary>
@@ -144,10 +149,10 @@ namespace GalacticTactics.Core
             return new List<Need>
             {
                 Cover("Logement", p.Housing, BuildingType.Maisons),
-                Cover("Nourriture", p.Food, BuildingType.Restaurant),
+                Cover("Faim", p.Food, BuildingType.Restaurant),
                 Cover("Santé", p.Health, BuildingType.Hopital),
                 Cover("Sécurité", p.Security, BuildingType.PostePolice),
-                Cover("Secours", p.Fire, BuildingType.CasernePompiers),
+                Cover("Incendie", p.Fire, BuildingType.CasernePompiers),
                 new Need
                 {
                     Name = "Énergie",

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using GalacticTactics.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -32,9 +33,11 @@ namespace GalacticTactics.View
         /// <summary>
         /// Instancie un modèle sous parent : centré sur l'origine du parent, sa plus grande dimension ramenée à size.
         /// tint : teinte de la coque (marqueurs de la carte, couleur de l'empire) ; null = couleurs du modèle.
+        /// skin : skin de vaisseau du joueur (coque, pièces sombres et lumières recolorées) ; ignoré si tint est donné.
         /// Renvoie null si le modèle n'existe pas (pas encore exporté).
         /// </summary>
-        public static GameObject Spawn(string name, Transform parent, float size, Color? tint = null, int layer = -1, int sortingOrder = 0)
+        public static GameObject Spawn(string name, Transform parent, float size, Color? tint = null, int layer = -1, int sortingOrder = 0,
+            CosmeticDef skin = null)
         {
             var prefab = Prefab(name);
             if (prefab == null) return null;
@@ -50,7 +53,7 @@ namespace GalacticTactics.View
                 bounds.Encapsulate(r.bounds);
                 var src = r.sharedMaterials;
                 var dst = new Material[src.Length];
-                for (int i = 0; i < src.Length; i++) dst[i] = Convert(src[i], tint);
+                for (int i = 0; i < src.Length; i++) dst[i] = Convert(src[i], tint, tint.HasValue ? null : skin);
                 r.sharedMaterials = dst;
                 r.shadowCastingMode = ShadowCastingMode.Off;
                 r.receiveShadows = false;
@@ -67,10 +70,10 @@ namespace GalacticTactics.View
         }
 
         /// <summary>Matériau importé de Blender → matériau Ship3D (partagé). Feux, réacteurs et hublots restent lumineux.</summary>
-        static Material Convert(Material src, Color? tint)
+        static Material Convert(Material src, Color? tint, CosmeticDef skin)
         {
             string n = src != null ? src.name.ToLowerInvariant() : "";
-            string key = n + "|" + (tint.HasValue ? ColorUtility.ToHtmlStringRGB(tint.Value) : "-");
+            string key = n + "|" + (tint.HasValue ? ColorUtility.ToHtmlStringRGB(tint.Value) : "-") + "|" + skin?.Id;
             if (materials.TryGetValue(key, out var m)) return m;
 
             if (shader == null) shader = Shader.Find("GalacticTactics/Ship3D");
@@ -78,11 +81,17 @@ namespace GalacticTactics.View
             float emit = n.Contains("feu") || n.Contains("reacteur") || n.Contains("ecran") ? 1f : n.Contains("hublot") ? 0.7f : 0f;
             if (n.Contains("reacteur")) col = new Color(0.55f, 0.8f, 1f);
             if (n.Contains("verriere")) col = new Color(0.1f, 0.15f, 0.22f);
+            float lum = Mathf.Clamp01(col.r * 0.3f + col.g * 0.59f + col.b * 0.11f);
             if (tint.HasValue && emit == 0f)
             {
                 // Marqueur : la couleur de l'empire, modulée par la clarté d'origine (coque claire, pièces sombres).
-                float lum = Mathf.Clamp01(col.r * 0.3f + col.g * 0.59f + col.b * 0.11f);
                 col = tint.Value * (0.45f + 0.75f * lum);
+            }
+            else if (skin != null)
+            {
+                // Skin : coque claire à la couleur principale, pièces sombres et lumières à la couleur secondaire.
+                col = emit > 0f ? Color.Lerp(col, skin.Secondary, 0.7f)
+                    : Color.Lerp(skin.Secondary * 0.55f, skin.Primary, Mathf.SmoothStep(0.15f, 0.7f, lum));
             }
             col.a = 1f;
             m = new Material(shader) { name = "Ship3D " + n };

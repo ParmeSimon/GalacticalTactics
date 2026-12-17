@@ -7,12 +7,13 @@ namespace GalacticTactics.UI
 {
     /// <summary>
     /// Cinématique d'ouverture (StreamingAssets/intro.mp4, rendue dans Blender) jouée en plein écran au lancement,
-    /// par-dessus le jeu qui se prépare derrière. Un toucher la passe.
+    /// par-dessus le hub qui se prépare derrière. Tant qu'elle se charge, le hub (et sa planète) reste visible :
+    /// jamais d'écran noir. Un toucher la passe.
     /// </summary>
     public class IntroPlayer : MonoBehaviour
     {
         VideoPlayer player;
-        Camera cam;
+        RenderTexture texture;
         GameObject overlay;
         bool done;
 
@@ -30,39 +31,49 @@ namespace GalacticTactics.UI
         void Play(string path)
         {
             DontDestroyOnLoad(gameObject);
-            cam = gameObject.AddComponent<Camera>();
-            cam.depth = 100;
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Color.black;
-            cam.cullingMask = 0;
-
             player = gameObject.AddComponent<VideoPlayer>();
             player.playOnAwake = false;
             player.source = VideoSource.Url;
             player.url = path;
-            player.renderMode = VideoRenderMode.CameraNearPlane;
-            player.targetCamera = cam;
-            player.aspectRatio = VideoAspectRatio.FitOutside;   // plein écran, sans bandes noires
+            player.renderMode = VideoRenderMode.RenderTexture;
             player.audioOutputMode = VideoAudioOutputMode.None;
             player.isLooping = false;
+            player.skipOnDrop = true;
+            player.prepareCompleted += _ => Show();
             player.loopPointReached += _ => Finish();
-            player.errorReceived += (_, _) => Finish();
-            player.Play();
+            player.errorReceived += (_, message) =>
+            {
+                Debug.LogWarning($"Cinématique d'ouverture illisible : {message}");
+                Finish();
+            };
+            player.Prepare();
+        }
 
-            // Couche d'interface au-dessus de tout : un toucher passe la cinématique.
-            overlay = new GameObject("IntroSkip", typeof(Canvas), typeof(GraphicRaycaster));
+        /// <summary>Vidéo prête : plein écran au-dessus de toute l'interface, sans bandes noires.</summary>
+        void Show()
+        {
+            if (done) return;
+            texture = new RenderTexture((int)player.width, (int)player.height, 0);
+            player.targetTexture = texture;
+
+            overlay = new GameObject("IntroVideo", typeof(Canvas), typeof(GraphicRaycaster));
             DontDestroyOnLoad(overlay);
             var canvas = overlay.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 1000;
-            var catcher = new GameObject("Toucher", typeof(RectTransform), typeof(Image), typeof(Button));
-            catcher.transform.SetParent(overlay.transform, false);
-            var rt = (RectTransform)catcher.transform;
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = rt.offsetMax = Vector2.zero;
-            catcher.GetComponent<Image>().color = new Color(0, 0, 0, 0.001f);
-            catcher.GetComponent<Button>().onClick.AddListener(Finish);
+
+            var back = Stretch(new GameObject("Fond", typeof(RectTransform), typeof(Image)));
+            back.GetComponent<Image>().color = Color.black;
+            back.gameObject.AddComponent<Button>().onClick.AddListener(Finish);
+
+            var video = new GameObject("Video", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
+            video.transform.SetParent(overlay.transform, false);
+            var raw = video.GetComponent<RawImage>();
+            raw.texture = texture;
+            raw.raycastTarget = false;
+            var fitter = video.GetComponent<AspectRatioFitter>();
+            fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            fitter.aspectRatio = (float)player.width / player.height;
 
             var hint = new GameObject("Passer", typeof(RectTransform), typeof(Text));
             hint.transform.SetParent(overlay.transform, false);
@@ -77,6 +88,18 @@ namespace GalacticTactics.UI
             text.alignment = TextAnchor.LowerRight;
             text.color = new Color(1, 1, 1, 0.55f);
             text.raycastTarget = false;
+
+            player.Play();
+        }
+
+        RectTransform Stretch(GameObject go)
+        {
+            go.transform.SetParent(overlay.transform, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            return rt;
         }
 
         void Finish()
@@ -84,6 +107,8 @@ namespace GalacticTactics.UI
             if (done) return;
             done = true;
             if (overlay != null) Destroy(overlay);
+            if (player != null) player.Stop();
+            if (texture != null) texture.Release();
             Destroy(gameObject);
         }
     }

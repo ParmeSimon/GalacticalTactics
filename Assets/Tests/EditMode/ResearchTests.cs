@@ -105,6 +105,68 @@ namespace GalacticTactics.Tests
             }
         }
 
+        /// <summary>Équipements (par identifiant) qu'il faut avoir découverts, directement ou non, avant ce modèle.</summary>
+        static HashSet<string> EquipmentBefore(UnitType u)
+        {
+            var seen = new HashSet<string>();
+            var eq = new HashSet<string>();
+            var stack = new Stack<string>(Research.TechFor(u).Requires);
+            while (stack.Count > 0)
+            {
+                var t = Research.Get(stack.Pop());
+                if (!seen.Add(t.Id)) continue;
+                foreach (var e in t.Equipment) eq.Add(e);
+                foreach (var r in t.Requires) stack.Push(r);
+            }
+            return eq;
+        }
+
+        static bool Has(HashSet<string> eq, System.Func<EquipDef, bool> what) => eq.Any(id => what(Equipment.Get(id)));
+
+        [Test]
+        public void DestroyerLourd_PasAuDepart_DemandeDeNouvellesArmes()
+        {
+            Assert.IsFalse(Research.TechFor(UnitType.DestroyerLourd).StartsKnown);
+            Assert.IsTrue(Has(EquipmentBefore(UnitType.DestroyerLourd), d => d.Attack > 0 && d.Slot == EquipSlot.Missile));
+        }
+
+        [Test]
+        public void Corvette_DemandeDefensePropulseursEtArmes()
+        {
+            var eq = EquipmentBefore(UnitType.Corvette);
+            Assert.IsTrue(Has(eq, d => d.Slot == EquipSlot.Bouclier), "défense");
+            Assert.IsTrue(Has(eq, d => d.Speed > 0), "propulseurs");
+            Assert.IsTrue(Has(eq, d => d.Slot == EquipSlot.Missile && d.Attack >= 14), "nouvelles armes");
+            CollectionAssert.Contains(Research.TechFor(UnitType.Corvette).Requires, Research.TechFor(UnitType.DestroyerLourd).Id);
+        }
+
+        [Test]
+        public void CorvetteLourde_DemandeInvisibiliteEtSoute()
+        {
+            var eq = EquipmentBefore(UnitType.CorvetteLourde);
+            Assert.IsTrue(Has(eq, d => d.Stealth), "invisibilité");
+            Assert.IsTrue(Has(eq, d => d.Cargo > 0), "soute à blindés");
+        }
+
+        [Test]
+        public void Amiral_DemandeLesMeilleuresArmesDefensesEtLeDernierPropulseur()
+        {
+            var eq = EquipmentBefore(UnitType.VaisseauAmiral);
+            var ships = Equipment.All.Where(d => !d.Ground).ToList();
+            Assert.IsTrue(eq.Contains(ships.Where(d => d.Slot == EquipSlot.Missile).OrderBy(d => d.Attack).Last().Id), "meilleure arme");
+            Assert.IsTrue(eq.Contains(ships.Where(d => d.Slot == EquipSlot.Bouclier).OrderBy(d => d.Hull).Last().Id), "meilleure défense");
+            Assert.IsTrue(eq.Contains(ships.OrderBy(d => d.Speed).Last().Id), "dernier propulseur");
+        }
+
+        [Test]
+        public void Blindes_DemandentTourellesEtModulesDePortee()
+        {
+            Assert.IsTrue(Has(EquipmentBefore(UnitType.CharLourd), d => d.Id.StartsWith("tourelle")), "char lourd : tourelle");
+            var arty = EquipmentBefore(UnitType.Artillerie);
+            Assert.IsTrue(Has(arty, d => d.Id.StartsWith("tourelle") && d.Attack >= 18), "artillerie : tourelle lourde");
+            Assert.IsTrue(Has(arty, d => d.Range > 0), "artillerie : module de portée");
+        }
+
         // ---------------- Déroulement ----------------
 
         static (GameState s, EmpireData p, TechDef t) Ready()

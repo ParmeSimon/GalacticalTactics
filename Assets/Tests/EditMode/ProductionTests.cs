@@ -246,7 +246,8 @@ namespace GalacticTactics.Tests
             int shipsHere = s.fleets.Where(f => f.ownerId == player.id && f.starId == planet.id).Sum(f => f.Count);
             GameRules.Recruit(s, planet, UnitType.Chasseur);
             TestGame.Run(s, GameRules.BuildSeconds(planet, Equipment.UnitCost(player, UnitType.Chasseur), GameRules.Lane.Vaisseaux) + 2f, 1f);
-            Assert.AreEqual(shipsHere + 1, s.fleets.Where(f => f.ownerId == player.id && f.starId == planet.id).Sum(f => f.Count));
+            Assert.AreEqual(shipsHere + UnitDef.FighterGroup, s.fleets.Where(f => f.ownerId == player.id && f.starId == planet.id).Sum(f => f.Count),
+                "les chasseurs sortent par escadrilles de 5");
         }
     }
 }

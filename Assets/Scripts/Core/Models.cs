@@ -106,6 +106,7 @@ namespace GalacticTactics.Core
         public int targetStarId = -1; // destination (-1 si aucun ordre)
         public bool moveToPoint;      // déplacement vers un point de l'espace (tx, ty) plutôt qu'une planète
         public float tx, ty;
+        public int targetFleetId;     // flotte à rejoindre pour fusionner (0 si aucune : les identifiants commencent à 1)
 
         public Vector2 Position
         {
@@ -113,7 +114,7 @@ namespace GalacticTactics.Core
             set { x = value.x; y = value.y; }
         }
 
-        public bool IsMoving => targetStarId >= 0 || moveToPoint;
+        public bool IsMoving => targetStarId >= 0 || moveToPoint || targetFleetId > 0;
 
         public IEnumerable<UnitType> Ships => ships != null && ships.Count > 0 ? ships : new[] { type };
         public int Count => ships != null && ships.Count > 0 ? ships.Count : 1;

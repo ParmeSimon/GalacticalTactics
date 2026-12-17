@@ -72,7 +72,8 @@ namespace GalacticTactics.Core
             // Vaisseaux
             foreach (var f in s.fleets)
             {
-                bool vis = f.ownerId == pid || InRadar(f.Position);
+                // Une flotte entièrement équipée de modules d'invisibilité échappe aux radars.
+                bool vis = f.ownerId == pid || (InRadar(f.Position) && !Equipment.IsStealthy(s.Empire(f.ownerId), f));
                 if (vis && visibleFleets.Add(f.id) && f.ownerId != pid && events != null)
                     events.Add($"Vaisseau {s.Empire(f.ownerId).name} détecté près de {NearestOwned(f.Position)}.");
                 else if (!vis) visibleFleets.Remove(f.id);

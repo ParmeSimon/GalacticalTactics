@@ -20,6 +20,7 @@ namespace GalacticTactics.View
 
         GameState s;
         StarData st;
+        CosmeticDef buildingSkin; // skin de bâtiment équipé, pour les colonies du joueur (null sinon)
         PlanetSurface map;
         float c0;
 
@@ -60,6 +61,7 @@ namespace GalacticTactics.View
             var v = go.AddComponent<ColonyView3D>();
             v.s = s;
             v.st = st;
+            v.buildingSkin = st.ownerId == s.playerEmpireId ? Profile.Equipped(CosmeticCategory.BuildingSkin) : null;
             v.map = Surface.Get(s, st);
             v.c0 = v.map.Size * 0.5f;
             v.Build();
@@ -450,11 +452,39 @@ namespace GalacticTactics.View
             {
                 if (IsSmokeMarker(r.transform)) { r.enabled = false; continue; }
                 var mats = r.sharedMaterials;
-                for (int k = 0; k < mats.Length; k++) mats[k] = baked != null ? baked : Convert(mats[k]);
+                for (int k = 0; k < mats.Length; k++) mats[k] = Skinned(baked != null ? baked : Convert(mats[k]));
                 r.sharedMaterials = mats;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             }
             return go;
+        }
+
+        readonly Dictionary<Material, Material> skinnedMats = new();
+
+        /// <summary>
+        /// Skin de bâtiment du joueur (ses colonies seulement) : copie recolorée du matériau. Les lumières de nuit,
+        /// le verre et les matériaux transparents gardent leurs couleurs.
+        /// </summary>
+        Material Skinned(Material m)
+        {
+            if (buildingSkin == null || m == null) return m;
+            if (skinnedMats.TryGetValue(m, out var s)) return s;
+            s = m;
+            if (m.HasProperty("_Tint"))
+            {
+                s = new Material(m) { name = m.name + " " + buildingSkin.Id };
+                s.SetColor("_Tint", new Color(buildingSkin.Primary.r, buildingSkin.Primary.g, buildingSkin.Primary.b, 0.65f));
+                s.SetColor("_Warm", Color.Lerp(new Color(1f, 0.74f, 0.45f), buildingSkin.Secondary, 0.6f));
+            }
+            else if (m.shader.name == "GalacticTactics/Building3D" && !nightMats.Exists(x => x.mat == m) && !m.name.ToLowerInvariant().StartsWith("vitre"))
+            {
+                var col = m.color;
+                float lum = col.r * 0.3f + col.g * 0.59f + col.b * 0.11f;
+                s = new Material(m) { name = m.name + " " + buildingSkin.Id };
+                s.color = Color.Lerp(col, buildingSkin.Primary * (lum * 1.6f), 0.65f);
+            }
+            skinnedMats[m] = s;
+            return s;
         }
 
         /// <summary>
@@ -937,6 +967,7 @@ namespace GalacticTactics.View
                 m.SetColor("_EmissionColor", e);
             }
             foreach (var bm in bakedMats.Values) if (bm != null) bm.SetFloat("_Night", n);
+            foreach (var sm in skinnedMats.Values) if (sm.HasProperty("_Night")) sm.SetFloat("_Night", n);
             // Fumée éclairée par le ciel : claire le jour, bleutée et sombre la nuit (un peu de lueur de la ville).
             if (smokeMat != null) smokeMat.SetColor("_Tint", Color.Lerp(new Color(1f, 0.98f, 0.95f), new Color(0.24f, 0.26f, 0.34f), n));
         }

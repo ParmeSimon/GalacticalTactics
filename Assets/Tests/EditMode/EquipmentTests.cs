@@ -48,6 +48,70 @@ namespace GalacticTactics.Tests
         }
 
         [Test]
+        public void Transport_Destroyer1_Corvette2_Amiral4_PlusAvecUneSoute()
+        {
+            Assert.AreEqual(1, Equipment.Capacity(e, UnitType.Destroyer));
+            Assert.AreEqual(2, Equipment.Capacity(e, UnitType.Corvette));
+            Assert.AreEqual(4, Equipment.Capacity(e, UnitType.VaisseauAmiral));
+            Assert.AreEqual(0, Equipment.Capacity(e, UnitType.Chasseur), "les chasseurs ne transportent pas");
+            Assert.AreEqual(0, Equipment.Capacity(e, UnitType.VaisseauColon));
+
+            Equipment.Design(e, UnitType.Corvette, create: true).Set(EquipSlot.Module, "soute_blindes");
+            Assert.Greater(Equipment.Capacity(e, UnitType.Corvette), 2, "la soute en ajoute");
+            Equipment.Design(e, UnitType.Chasseur, create: true).Set(EquipSlot.Module, "soute_blindes");
+            Assert.AreEqual(0, Equipment.Capacity(e, UnitType.Chasseur), "pas de soute sur un chasseur");
+        }
+
+        [Test]
+        public void Chasseurs_DuPlusFaibleAuPlusFort_ChasseurSuperChasseurIntercepteur()
+        {
+            var order = new[] { UnitType.Chasseur, UnitType.SuperChasseur, UnitType.Intercepteur };
+            for (int i = 1; i < order.Length; i++)
+            {
+                var weak = GameConfig.Units[order[i - 1]];
+                var strong = GameConfig.Units[order[i]];
+                Assert.Greater(strong.Attack + strong.Hull, weak.Attack + weak.Hull, $"{strong.Name} > {weak.Name}");
+                Assert.GreaterOrEqual(strong.Attack, weak.Attack, $"{strong.Name} : attaque");
+                Assert.Greater(strong.Hull, weak.Hull, $"{strong.Name} : coque");
+            }
+        }
+
+        [Test]
+        public void PrixReelsDesVaisseaux()
+        {
+            var prices = new (UnitType unit, long cost)[]
+            {
+                (UnitType.Chasseur, 20000), (UnitType.SuperChasseur, 35000), (UnitType.Intercepteur, 60000), // l'escadrille de 5
+                (UnitType.Destroyer, 85000), (UnitType.DestroyerLourd, 105000), (UnitType.Corvette, 150000),
+                (UnitType.CorvetteLourde, 200000), (UnitType.VaisseauAmiral, 300000), (UnitType.VaisseauColon, 120000),
+            };
+            foreach (var (unit, cost) in prices) Assert.AreEqual(cost, Equipment.UnitCost(e, unit), unit.ToString());
+        }
+
+        [Test]
+        public void Chasseurs_SansModule_MemeDansUneAncienneSauvegarde()
+        {
+            foreach (var u in GameConfig.Units.Values.Where(x => x.IsFighter))
+            {
+                Assert.AreEqual(0, u.ModuleSlots, u.Name);
+                Equipment.Design(e, u.Type, create: true).Set(EquipSlot.Module, "propulseur_aux");
+                Assert.AreEqual(u.SpeedClass, Equipment.SpeedClass(e, u.Type), u.Name + " : module ignoré");
+                Assert.AreEqual(u.Cost, Equipment.UnitCost(e, u.Type), u.Name + " : module non facturé");
+            }
+        }
+
+        [Test]
+        public void Invisibilite_LesChasseursSuiventLesNaviresQuIlsEscortent()
+        {
+            var escorted = new FleetData { type = UnitType.Destroyer, ships = new() { UnitType.Destroyer, UnitType.Chasseur } };
+            var alone = new FleetData { type = UnitType.Chasseur, ships = new() { UnitType.Chasseur } };
+            Assert.IsFalse(Equipment.IsStealthy(e, escorted), "sans module");
+            Equipment.Design(e, UnitType.Destroyer, create: true).Set(EquipSlot.Module, "module_furtif");
+            Assert.IsTrue(Equipment.IsStealthy(e, escorted), "destroyer furtif et son escorte");
+            Assert.IsFalse(Equipment.IsStealthy(e, alone), "chasseurs seuls");
+        }
+
+        [Test]
         public void Equipement_SAjouteParEmplacement_VitesseUneFois()
         {
             var u = GameConfig.Units[UnitType.Destroyer];

@@ -57,6 +57,7 @@ namespace GalacticTactics
             Screen.autorotateToLandscapeLeft = true;
             Screen.autorotateToLandscapeRight = true;
             Screen.orientation = ScreenOrientation.AutoRotation;
+            GameSettings.ApplyVolume();
 
             SetupCamera();
             background = new GameObject("Background").AddComponent<BackgroundView>();
@@ -66,6 +67,9 @@ namespace GalacticTactics
 
             uiRoot = UIKit.CreateCanvas();
             DontDestroyOnLoad(uiRoot.root.gameObject);
+
+            CrystalStore.Create();
+            Profile.Changed += () => { if (state == null) ApplyHubNebula(); };
 
             // Connexion : le joueur doit être connecté avec son compte Apple avant d'arriver au hub.
             var auth = AuthService.Create();
@@ -87,6 +91,7 @@ namespace GalacticTactics
             ExitGame();
             SetupHubBackground();
             SwitchScreen(LoginScreen.Create(uiRoot, this));
+            hubDecor.gameObject.SetActive(true);
         }
 
         void SetupCamera()
@@ -114,7 +119,7 @@ namespace GalacticTactics
         {
             if (currentScreen != null) Destroy(currentScreen);
             currentScreen = screen;
-            hubDecor.gameObject.SetActive(false); // planète et vaisseaux : seulement sur l'accueil (voir ShowHub)
+            hubDecor.gameObject.SetActive(false); // planète et vaisseaux : seulement sur l'accueil et la connexion
         }
 
         public void ShowHub()
@@ -128,6 +133,7 @@ namespace GalacticTactics
         public void ShowNewGame() => SwitchScreen(NewGameScreen.Create(uiRoot, this));
         public void ShowLoad() => SwitchScreen(MenuScreens.Load(uiRoot, this));
         public void ShowTutorial() => SwitchScreen(MenuScreens.Tutorial(uiRoot, this));
+        public void ShowShop(ShopScreen.Tab tab) => SwitchScreen(ShopScreen.Create(uiRoot, this, tab));
 
         static readonly Rect HubArea = new(-40, -22, 80, 44);
 
@@ -135,9 +141,12 @@ namespace GalacticTactics
         {
             // Hub : uniquement la nébuleuse et les étoiles lointaines, caméra en lente dérive.
             background.FitTo(HubArea);
+            ApplyHubNebula();
             camCtrl.enabled = false;
             cam.orthographicSize = 15f;
         }
+
+        void ApplyHubNebula() => background.SetNebulaTint(Profile.Equipped(CosmeticCategory.Nebula)?.Primary);
 
         void Update()
         {
@@ -214,6 +223,7 @@ namespace GalacticTactics
             galaxy = new GameObject("Galaxy").AddComponent<GalaxyView>();
             galaxy.Init(s, visibility, cam);
             background.FitTo(galaxy.Bounds);
+            background.SetNebulaTint(null);
 
             camCtrl.Setup(galaxy.Bounds);
             camCtrl.enabled = true;

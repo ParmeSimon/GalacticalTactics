@@ -17,6 +17,9 @@ namespace GalacticTactics.Core
         public int Attack;         // par emplacement
         public int Hull;           // par emplacement
         public int Speed;          // classe de vitesse en plus (vaisseaux, une seule fois)
+        public int Range;          // portée de tir en plus (blindés, une seule fois)
+        public int Cargo;          // blindés emportés en plus par vaisseau
+        public bool Stealth;       // invisible aux radars ennemis
         public long Cost;          // surcoût par emplacement, ajouté au prix de chaque unité
 
         public string Effect
@@ -27,6 +30,9 @@ namespace GalacticTactics.Core
                 if (Attack > 0) p.Add($"Att. +{Attack}");
                 if (Hull > 0) p.Add($"Coque +{Hull}");
                 if (Speed > 0) p.Add($"Vit. +{Speed}");
+                if (Range > 0) p.Add($"Portée +{Range}");
+                if (Cargo > 0) p.Add($"Soute +{Cargo} blindés");
+                if (Stealth) p.Add("Invisible");
                 return string.Join(" • ", p);
             }
         }
@@ -59,7 +65,7 @@ namespace GalacticTactics.Core
     /// <summary>
     /// Équipement des modèles d'unités : chaque modèle a des emplacements (missiles, boucliers, modules).
     /// L'empire choisit, pour chaque modèle, l'équipement monté ; il s'applique à toutes les unités de ce modèle
-    /// (les unités déjà construites sont rééquipées) et augmente leur prix.
+    /// (les unités déjà construites sont rééquipées, contre paiement : voir GameRules.Equip) et augmente leur prix.
     /// </summary>
     public static class Equipment
     {
@@ -79,6 +85,8 @@ namespace GalacticTactics.Core
             new() { Id = "propulseur_plasma", Name = "Propulseur à plasma", Slot = EquipSlot.Module, Speed = 6, Cost = 7000 },
             new() { Id = "hyperpropulseur", Name = "Hyperpropulseur", Slot = EquipSlot.Module, Speed = 8, Cost = 12000 },
             new() { Id = "nano_reparateurs", Name = "Nano-réparateurs", Slot = EquipSlot.Module, Hull = 60, Cost = 6000 },
+            new() { Id = "module_furtif", Name = "Module d'invisibilité", Slot = EquipSlot.Module, Stealth = true, Cost = 9000 },
+            new() { Id = "soute_blindes", Name = "Soute à blindés", Slot = EquipSlot.Module, Cargo = 2, Cost = 5000 },
 
             // ---- Terrestre ----
             new() { Id = "lance_roquettes", Name = "Lance-roquettes", Slot = EquipSlot.Missile, Ground = true, Attack = 5, Cost = 1500 },
@@ -88,6 +96,13 @@ namespace GalacticTactics.Core
             new() { Id = "bouclier_personnel", Name = "Bouclier personnel", Slot = EquipSlot.Bouclier, Ground = true, Hull = 80, Cost = 5000 },
             new() { Id = "optiques_visee", Name = "Optiques de visée", Slot = EquipSlot.Module, Ground = true, Attack = 6, Cost = 2500 },
             new() { Id = "auto_reparation", Name = "Autoréparation", Slot = EquipSlot.Module, Ground = true, Hull = 40, Cost = 3500 },
+            // Tourelles (emplacements d'armes) et modules de portée
+            new() { Id = "tourelle_canon", Name = "Tourelle à canon", Slot = EquipSlot.Missile, Ground = true, Attack = 8, Cost = 2500 },
+            new() { Id = "tourelle_lourde", Name = "Tourelle lourde", Slot = EquipSlot.Missile, Ground = true, Attack = 18, Cost = 6000 },
+            new() { Id = "tourelle_double", Name = "Tourelle double", Slot = EquipSlot.Missile, Ground = true, Attack = 30, Cost = 11000 },
+            new() { Id = "telemetre", Name = "Télémètre laser", Slot = EquipSlot.Module, Ground = true, Range = 2, Cost = 2500 },
+            new() { Id = "radar_tir", Name = "Radar de tir", Slot = EquipSlot.Module, Ground = true, Range = 4, Cost = 5000 },
+            new() { Id = "guidage_satellite", Name = "Guidage satellite", Slot = EquipSlot.Module, Ground = true, Range = 7, Cost = 9000 },
         };
 
         static readonly Dictionary<string, EquipDef> byId = All.ToDictionary(d => d.Id);
@@ -123,7 +138,8 @@ namespace GalacticTactics.Core
 
         /// <summary>Équipements montables sur ce modèle et déjà découverts par l'empire.</summary>
         public static IEnumerable<EquipDef> Available(EmpireData e, UnitDef u, EquipSlot s) =>
-            All.Where(d => d.Slot == s && d.Ground == !u.IsShip && IsUnlocked(e, d.Id));
+            All.Where(d => d.Slot == s && d.Ground == !u.IsShip && IsUnlocked(e, d.Id)
+                           && (d.Cargo == 0 || u.Carry > 0)); // soute : seulement sur les navires qui transportent des blindés
 
         public static UnitDesign Design(EmpireData e, UnitType u, bool create = false)
         {
@@ -169,10 +185,41 @@ namespace GalacticTactics.Core
             return u.SpeedClass + Mounted(e, u).Sum(m => m.def.Speed);
         }
 
+        /// <summary>Le modèle porte-t-il un module d'invisibilité ?</summary>
+        public static bool IsStealthy(EmpireData e, UnitType t) =>
+            e != null && Mounted(e, GameConfig.Units[t]).Any(m => m.def.Stealth);
+
+        /// <summary>
+        /// Flotte invisible aux radars ennemis : tous ses navires portent un module d'invisibilité. Les chasseurs,
+        /// qui n'ont pas de module, sont cachés par les navires qu'ils escortent ; seuls, ils restent visibles.
+        /// </summary>
+        public static bool IsStealthy(EmpireData e, FleetData f)
+        {
+            var main = f.Ships.Where(t => !GameConfig.Units[t].IsFighter).ToList();
+            return e != null && main.Count > 0 && main.All(t => IsStealthy(e, t));
+        }
+
+        /// <summary>Portée de tir d'un modèle de blindé (portée de base 0, augmentée par les modules de portée).</summary>
+        public static int Range(EmpireData e, UnitType t) => Mounted(e, GameConfig.Units[t]).Sum(m => m.def.Range);
+
+        /// <summary>
+        /// Blindés que transporte un vaisseau de ce modèle : sa capacité de base (destroyer 1, corvette 2, amiral 4),
+        /// plus ses soutes (module cargo). Les chasseurs et le vaisseau colon n'en transportent pas.
+        /// </summary>
+        public static int Capacity(EmpireData e, UnitType t)
+        {
+            var u = GameConfig.Units[t];
+            return u.Carry <= 0 ? 0 : u.Carry + Mounted(e, u).Sum(m => m.def.Cargo * m.slots);
+        }
+
+        /// <summary>Blindés que peut transporter toute la flotte.</summary>
+        public static int Capacity(EmpireData e, FleetData f) => f.Ships.Sum(t => Capacity(e, t));
+
         public static long UnitCost(EmpireData e, UnitType t)
         {
             var u = GameConfig.Units[t];
-            return u.Cost + Mounted(e, u).Sum(m => m.def.Cost * m.slots);
+            // Prix d'une commande : une unité, ou toute une escadrille de chasseurs (équipement monté sur chacun).
+            return u.Cost + Mounted(e, u).Sum(m => m.def.Cost * m.slots) * u.Group;
         }
 
         // ---- Accès par identifiant d'empire (règles qui n'ont que la flotte) ----

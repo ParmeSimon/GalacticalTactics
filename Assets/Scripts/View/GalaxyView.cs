@@ -75,7 +75,7 @@ namespace GalacticTactics.View
 
             radarMat = CreateRadarLayer("Radar", -50);
             shipRadarMat = CreateRadarLayer("ShipRadars", -49);
-
+            if (labels) CreateMapBorder(-48); // pas derrière les menus
 
             foreach (var st in s.stars) stars.Add(BuildStar(st));
 
@@ -98,6 +98,48 @@ namespace GalacticTactics.View
             fsGo.SetActive(false);
 
             Refresh();
+        }
+
+        /// <summary>Limite de la carte : trait fin en pointillés, d'épaisseur constante à l'écran (shader MapBorder).</summary>
+        void CreateMapBorder(int order)
+        {
+            var corners = new[] { new Vector2(0, 0), new Vector2(state.width, 0), new Vector2(state.width, state.height), new Vector2(0, state.height) };
+            var verts = new List<Vector3>();
+            var edge = new List<Vector2>();   // distance le long du côté, longueur du côté
+            var offset = new List<Vector2>(); // sens de l'épaississement
+            var ends = new List<Vector2>();   // -1 au début du côté, +1 à la fin
+            var tris = new List<int>();
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 a = corners[i], b = corners[(i + 1) % 4];
+                float length = (b - a).magnitude;
+                var dir = (b - a) / length;
+                var side = new Vector2(-dir.y, dir.x);
+                int k = verts.Count;
+                void Vertex(Vector2 p, float along, float end, float s)
+                {
+                    verts.Add(p);
+                    edge.Add(new Vector2(along, length));
+                    offset.Add(side * s + dir * end);
+                    ends.Add(new Vector2(end, 0));
+                }
+                Vertex(a, 0, -1, -1); Vertex(a, 0, -1, 1); Vertex(b, length, 1, 1); Vertex(b, length, 1, -1);
+                tris.AddRange(new[] { k, k + 1, k + 2, k, k + 2, k + 3 });
+            }
+            var mesh = new Mesh { name = "MapBorder" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, edge);
+            mesh.SetUVs(1, offset);
+            mesh.SetUVs(2, ends);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+
+            var go = new GameObject("MapBorder");
+            go.transform.SetParent(transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sortingOrder = order;
+            mr.sharedMaterial = new Material(Resources.Load<Shader>("Shaders/MapBorder"));
         }
 
         SpriteRenderer Layer(Transform parent, string name, Sprite sprite, Color color, float scale, int order)
@@ -340,7 +382,8 @@ namespace GalacticTactics.View
             if (fv.model != null) Destroy(fv.model.gameObject);
             fv.flat = false;
             fv.marker = MarkerFor(f);
-            var tint = Color.Lerp(state.Empire(f.ownerId).color, Color.white, 0.35f);
+            var fleetColor = f.ownerId == state.playerEmpireId ? Profile.Equipped(CosmeticCategory.FleetTint)?.Primary : null;
+            var tint = Color.Lerp(fleetColor ?? state.Empire(f.ownerId).color, Color.white, 0.35f);
             var holder = new GameObject("Marker").transform;
             holder.SetParent(fv.root.transform, false);
             bool fighter = fv.marker == ShipModels.MarkerFighter;

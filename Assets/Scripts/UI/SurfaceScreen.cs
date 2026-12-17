@@ -174,6 +174,8 @@ namespace GalacticTactics.UI
             UIKit.Place(panel.rectTransform, new Vector2(0, 1), new Vector2(16, -136), new Vector2(600, 170));
             var v = UIKit.VLayout(panel, 2);
             v.padding = new RectOffset(24, 24, 12, 12);
+            // Hauteur selon le contenu : la ligne « Manque » peut passer sur deux lignes.
+            panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             titleText = UISkin.Text(panel.transform, st.name.ToUpperInvariant(), 36, UISkin.TextSteel, UISkin.FontTitle);
             UIKit.Size(titleText, 46);
             subtitleText = UISkin.Text(panel.transform, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody);
@@ -181,12 +183,11 @@ namespace GalacticTactics.UI
             popText = UISkin.Text(panel.transform, "", 28, UISkin.TextSteel, UISkin.FontBold);
             UIKit.Size(popText, 34);
             needsText = UISkin.Text(panel.transform, "", UIMetrics.TextMin, UIKit.Good, UISkin.FontBold);
-            UIKit.Size(needsText, 30);
             subtitleText.text = $"{(st.isCapital ? "Capitale" : "Colonie")}  •  sol {Surface.BiomeName(map.Biome).ToLowerInvariant()}";
             liveUpdates.Add(() =>
             {
                 var p = Population.Stats(st);
-                popText.text = $"{GameConfig.People(st.population)} hab.   •   Moral {st.morale:0} %   •   Énergie {p.EnergyProduced}/{p.EnergyNeeded}";
+                popText.text = $"{GameConfig.People(st.population)} hab.   •   Moral {st.morale:0} %";
                 var missing = new List<string>();
                 foreach (var n in Population.Needs(st, p)) if (!n.Met) missing.Add(n.Name);
                 needsText.text = missing.Count == 0 ? "Tous les besoins sont satisfaits" : "Manque : " + string.Join(", ", missing);
@@ -276,7 +277,7 @@ namespace GalacticTactics.UI
         {
             var panel = UIKit.Panel(root, UIKit.PanelColor, "Info");
             infoCard = panel.rectTransform;
-            UIKit.Place(infoCard, new Vector2(0, 1), new Vector2(16, -318), new Vector2(600, 270));
+            UIKit.Place(infoCard, new Vector2(0, 1), new Vector2(16, -350), new Vector2(600, 270));
             infoContent = UIKit.Stretch(UIKit.NewRect(infoCard, "Content"), 24, 14, 24, 12);
             var v = UIKit.VLayout(infoContent, 4);
             v.childForceExpandHeight = false;

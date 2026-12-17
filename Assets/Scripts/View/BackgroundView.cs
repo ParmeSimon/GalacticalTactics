@@ -9,6 +9,10 @@ namespace GalacticTactics.View
         SpriteRenderer nebula, field;
         float nebulaAspect, fieldAspect;
 
+        /// <summary>Images du fond, réutilisées par la vue de bataille.</summary>
+        public static Sprite NebulaSprite { get; private set; }
+        public static Sprite FieldSprite { get; private set; }
+
         public void Init(Camera camera)
         {
             cam = camera;
@@ -20,6 +24,8 @@ namespace GalacticTactics.View
             var fieldTex = ProceduralArt.Starfield(1600, 900, 3, 2600);
             field = MakeLayer("Starfield", fieldTex, -90);
             fieldAspect = (float)fieldTex.height / fieldTex.width;
+            NebulaSprite = nebula.sprite;
+            FieldSprite = field.sprite;
         }
 
         SpriteRenderer MakeLayer(string name, Texture2D tex, int order)
@@ -42,6 +48,10 @@ namespace GalacticTactics.View
             nebula.transform.position = new Vector3(area.center.x, area.center.y, 0);
             nebula.transform.localScale = new Vector3(w, w, 1);
         }
+
+        /// <summary>Teinte de la nébuleuse (cosmétique du hub) ; null = couleurs d'origine.</summary>
+        public void SetNebulaTint(Color? tint) =>
+            nebula.color = tint.HasValue ? Color.Lerp(Color.white, tint.Value * 1.4f, 0.75f) : Color.white;
 
         void LateUpdate()
         {

@@ -60,16 +60,21 @@ namespace GalacticTactics.UI
             var version = UISkin.Text(screen, "PROTOTYPE  0.1", 24, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerRight);
             UIKit.Place(version.rectTransform, new Vector2(1, 0), new Vector2(-30, 20), new Vector2(300, 34));
 
-            // Compte connecté + déconnexion (haut droite).
+            ShopScreen.HubPanel(screen, app);
+
+            // Barre du haut à droite : compte connecté (et titre équipé), paramètres, déconnexion.
+            var bar = UIKit.NewRect(screen, "TopBar");
+            UIKit.Place(bar, new Vector2(1, 1), new Vector2(-30, -24), new Vector2(760, 80));
+            UIKit.HLayout(bar, UIMetrics.TouchGap, 0, TextAnchor.MiddleRight);
             var auth = Auth.AuthService.Instance;
-            if (auth != null && auth.IsSignedIn)
-            {
-                var logout = UISkin.Button(screen, "DÉCONNEXION", auth.SignOut, fontSize: 28, wings: false);
-                UIKit.Place((RectTransform)logout.transform, new Vector2(1, 1), new Vector2(-30, -24), new Vector2(250, UIMetrics.MinTouch));
-                string who = string.IsNullOrEmpty(auth.DisplayName) ? "Connecté" : $"Connecté : {auth.DisplayName}";
-                var account = UISkin.Text(screen, who, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleRight);
-                UIKit.Place(account.rectTransform, new Vector2(1, 1), new Vector2(-300, -24), new Vector2(420, UIMetrics.MinTouch));
-            }
+            bool signedIn = auth != null && auth.IsSignedIn;
+            string who = !signedIn ? "" : string.IsNullOrEmpty(auth.DisplayName) ? "Connecté" : $"Connecté : {auth.DisplayName}";
+            var commanderTitle = Profile.Equipped(CosmeticCategory.Title);
+            if (commanderTitle != null)
+                who += $"\n<color=#{UIKit.Hex(commanderTitle.Primary)}><b>{commanderTitle.Name}</b></color>";
+            UIKit.Size(UISkin.Text(bar, who, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleRight), -1, -1, 1);
+            UIKit.Size(UISkin.Button(bar, "PARAMÈTRES", () => SettingsScreen.Open(screen), fontSize: 26, wings: false), -1, 220);
+            if (signedIn) UIKit.Size(UISkin.Button(bar, "DÉCONNEXION", auth.SignOut, fontSize: 26, wings: false), -1, 220);
             return screen.gameObject;
         }
 
@@ -146,6 +151,11 @@ namespace GalacticTactics.UI
                 "Le cercle autour de chacune de vos planètes est son radar. Il détecte les planètes proches et les vaisseaux qui y entrent.\n\n" +
                 "Radar, Super radar, Hyper radar, Radar quantique : chaque amélioration se recherche (domaine vaisseaux) et agrandit la portée de toutes vos planètes.\n\n" +
                 "Au-delà, c'est l'inconnu : vos vaisseaux ont un petit radar pour explorer."),
+            ("Les batailles",
+                "Quand une de vos flottes rencontre une flotte ennemie, le jeu se met en pause. L'option « Simuler les combats » (MENU > PARAMÈTRES) décide de la suite :\n\n" +
+                "• OUI : seul le résultat s'affiche, calculé avec les caractéristiques de tous les vaisseaux.\n" +
+                "• NON : vous commandez la bataille. Touchez un de vos gros vaisseaux, puis l'espace pour le déplacer ou un ennemi pour l'attaquer. Vos chasseurs se battent tout seuls.\n\n" +
+                "La bataille se termine quand un camp n'a plus de vaisseau. Le vainqueur garde ses survivants."),
             ("La recherche",
                 "Trois domaines : bâtiments, vaisseaux et blindés. Chaque centre de recherche construit sur vos planètes augmente de 1 le niveau technique de son domaine.\n\n" +
                 "Une technologie de niveau 3 demande 3 centres du domaine ; en avoir plus la rend plus rapide. Son prix est prélevé petit à petit, et une recherche arrêtée garde son avancement.\n\n" +

@@ -86,7 +86,15 @@ namespace GalacticTactics.UI
             Rebuild();
         }
 
-        string Signature() => string.Join(",", fleet.Ships.Select(t => ((int)t).ToString()));
+        string Signature() => string.Join(",", fleet.Ships.Select(t => ((int)t).ToString()))
+                              + string.Concat(fleet.Ships.Distinct().Select(t => "|" + Stats(t)));
+
+        /// <summary>Caractéristiques d'un vaisseau avec son équipement (missiles, boucliers, modules).</summary>
+        string Stats(UnitType t)
+        {
+            var e = s.Empire(fleet.ownerId);
+            return $"Att. {Equipment.Attack(e, t)} • Coque {Equipment.Hull(e, t)} • Vit. {Equipment.SpeedClass(e, t)}";
+        }
 
         void Rebuild()
         {
@@ -130,9 +138,13 @@ namespace GalacticTactics.UI
             var nameRow = UIKit.Row(card.transform, 44, 8);
             UIKit.Size(UISkin.Text(nameRow, def.Name.ToUpperInvariant(), 28, UISkin.TextSteel, UISkin.FontBold), -1, -1, 1);
             UIKit.Size(UISkin.Text(nameRow, $"× {count}", 36, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleRight), -1, 90);
-            var stats = UISkin.Text(card.transform, $"Attaque {def.Attack}  •  Coque {def.Hull}  •  Vitesse {def.SpeedClass}",
-                UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody);
+            var stats = UISkin.Text(card.transform, Stats(def.Type), UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody);
             UIKit.Size(stats, 34);
+            // Toujours sur une seule ligne : les grands nombres rétrécissent au lieu de sortir de la carte.
+            stats.verticalOverflow = VerticalWrapMode.Truncate;
+            stats.resizeTextForBestFit = true;
+            stats.resizeTextMinSize = 16;
+            stats.resizeTextMaxSize = UIMetrics.TextMin;
         }
 
         /// <summary>Pose le modèle sur la scène d'aperçu et renvoie la texture où sa caméra le dessine (null si pas de modèle).</summary>

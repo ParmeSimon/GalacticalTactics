@@ -7,7 +7,7 @@ namespace GalacticTactics.Core
     /// <summary>Ville de départ de la capitale du joueur.</summary>
     public enum StartTown
     {
-        Complete,   // ville équilibrée : couvre tout juste les besoins
+        Complete,   // ville équilibrée : couvre largement les besoins
         Reduite,    // le strict minimum : beaucoup moins de bâtiments
         Vide,       // un centre de colonie et quelques colons, rien d'autre
     }
@@ -25,7 +25,7 @@ namespace GalacticTactics.Core
         public int StartArmored = GameConfig.StartingArmored;
         public bool StartColonShip = true;
         public int StartDestroyers = 1;             // flotte de guerre de départ, en orbite de la capitale
-        public int StartFighters = 4;
+        public int StartFighters = 5;   // chasseurs : par escadrilles de 5
         public float PlayerIncome = 1f;             // multiplicateur des revenus du joueur
 
         // ---- Empires rivaux (IA) ----
@@ -33,7 +33,7 @@ namespace GalacticTactics.Core
         public long AiStartMoney = GameConfig.StartingMoney;
         public int AiStartColonShips = 1;
         public int AiStartDestroyers = 1;
-        public int AiStartFighters = 4;
+        public int AiStartFighters = 5;
         public int AiMaxColonShips = 2;             // vaisseaux colons en service à la fois
         public float AiThinkSeconds = 5f;           // délai entre deux décisions (plus court = plus réactive)
 
@@ -87,7 +87,7 @@ namespace GalacticTactics.Core
             new DifficultyDef
             {
                 Level = Difficulty.Facile, Name = "Facile", Tagline = "Pour découvrir la galaxie.",
-                StartPlanets = 2, StartMoney = 250000, StartArmored = 4, StartDestroyers = 2, StartFighters = 6, PlayerIncome = 1.25f,
+                StartPlanets = 2, StartMoney = 250000, StartArmored = 4, StartDestroyers = 2, StartFighters = 10, PlayerIncome = 1.25f,
                 AiIncome = 0.8f, AiMaxColonShips = 1, AiThinkSeconds = 10f,
             },
             new DifficultyDef
@@ -97,15 +97,15 @@ namespace GalacticTactics.Core
             new DifficultyDef
             {
                 Level = Difficulty.Difficile, Name = "Difficile", Tagline = "Pour les stratèges confirmés.",
-                Town = StartTown.Reduite, StartMoney = 100000, StartArmored = 1, StartDestroyers = 0, StartFighters = 2,
-                AiIncome = 1.25f, AiStartMoney = 200000, AiStartColonShips = 2, AiMaxColonShips = 3, AiStartFighters = 6,
+                Town = StartTown.Reduite, StartMoney = 100000, StartArmored = 1, StartDestroyers = 0, StartFighters = 5,
+                AiIncome = 1.25f, AiStartMoney = 200000, AiStartColonShips = 2, AiMaxColonShips = 3, AiStartFighters = 10,
             },
             new DifficultyDef
             {
                 Level = Difficulty.Cauchemar, Name = "Cauchemar", Tagline = "Toute la galaxie contre vous.",
                 Town = StartTown.Vide, StartMoney = 80000, StartArmored = 0, StartColonShip = false, StartDestroyers = 0, StartFighters = 0,
                 AiIncome = 1.5f, AiStartMoney = 250000, AiStartColonShips = 2, AiMaxColonShips = 3, AiThinkSeconds = 3f,
-                AiStartDestroyers = 2, AiStartFighters = 8,
+                AiStartDestroyers = 2, AiStartFighters = 10,
             },
         };
 

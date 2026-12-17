@@ -215,7 +215,7 @@ namespace GalacticTactics.Core
         /// <summary>Bâtiments de la ville de départ selon son niveau.</summary>
         static BuildingType[] TownBuildings(StartTown town) => town switch
         {
-            // Couvre tout juste les besoins de 5 M d'habitants.
+            // Couvre largement la population maximale de la capitale (15 M d'habitants).
             StartTown.Complete => new[]
             {
                 BuildingType.CentreColonie, BuildingType.Maisons, BuildingType.Maisons,
@@ -224,7 +224,7 @@ namespace GalacticTactics.Core
                 BuildingType.CentraleNucleaire, BuildingType.CentreAffaires, BuildingType.ChantierSpatial,
                 BuildingType.RechercheBatiments, BuildingType.RechercheVaisseaux,
             },
-            // Le strict minimum pour 2 M d'habitants : ni santé, ni sécurité, ni recherche, ni commerce.
+            // Le strict minimum pour 2 M d'habitants : les autres besoins ne sont couverts que par le centre.
             StartTown.Reduite => new[]
             {
                 BuildingType.CentreColonie, BuildingType.Maisons, BuildingType.Restaurant,
