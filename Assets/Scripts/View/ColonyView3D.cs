@@ -43,6 +43,10 @@ namespace GalacticTactics.View
         ShadowResolution savedShadowResolution;
         int savedCascades;
         bool savedFog;
+        ShadowQuality savedShadows;
+        UnityEngine.Rendering.DefaultReflectionMode savedReflectionMode;
+        Texture savedReflection;
+        float savedReflectionIntensity;
         UnityEngine.Rendering.AmbientMode savedAmbient;
         Color savedAmbientLight;
         UnityEngine.Rendering.SphericalHarmonicsL2 savedProbe;
@@ -96,10 +100,16 @@ namespace GalacticTactics.View
             savedProbe = RenderSettings.ambientProbe;
             savedShadowResolution = QualitySettings.shadowResolution;
             savedCascades = QualitySettings.shadowCascades;
-            // Ombres sobres (bâtiments seulement) : la colonie est vue de nuit, des ombres coûteuses ne se verraient pas.
-            QualitySettings.shadowDistance = 40f;
-            QualitySettings.shadowResolution = ShadowResolution.Medium;
-            QualitySettings.shadowCascades = 1;
+            savedShadows = QualitySettings.shadows;
+            savedReflectionMode = RenderSettings.defaultReflectionMode;
+            savedReflection = RenderSettings.customReflectionTexture;
+            savedReflectionIntensity = RenderSettings.reflectionIntensity;
+            // Ombres douces et fines (bâtiments et arbres de la carte) : la distance suit le zoom (voir UpdateCamera),
+            // pour garder des ombres nettes de près.
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowCascades = 2;
+            QualitySettings.shadowCascade2Split = 0.3f;
 
             var camGo = new GameObject("ColonyCamera");
             camGo.transform.SetParent(transform, false);
@@ -117,10 +127,10 @@ namespace GalacticTactics.View
             sunGo.transform.SetParent(transform, false);
             sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.shadows = LightShadows.Hard;
+            sun.shadows = LightShadows.Soft;
             sun.shadowStrength = 0.8f;
-            sun.shadowBias = 0.02f;
-            sun.shadowNormalBias = 0.25f;
+            sun.shadowBias = 0.03f;
+            sun.shadowNormalBias = 0.3f;
             sunGo.transform.rotation = Quaternion.Euler(52f, -60f, 0f);
             sun.cullingMask = 1 << Layer;
 
@@ -148,6 +158,11 @@ namespace GalacticTactics.View
             QualitySettings.shadowDistance = savedShadowDistance;
             QualitySettings.shadowResolution = savedShadowResolution;
             QualitySettings.shadowCascades = savedCascades;
+            QualitySettings.shadows = savedShadows;
+            RenderSettings.defaultReflectionMode = savedReflectionMode;
+            RenderSettings.customReflectionTexture = savedReflection;
+            RenderSettings.reflectionIntensity = savedReflectionIntensity;
+            if (skyCube != null) Destroy(skyCube);
             RenderSettings.fog = savedFog;
             RenderSettings.ambientMode = savedAmbient;
             RenderSettings.ambientLight = savedAmbientLight;
@@ -201,6 +216,11 @@ namespace GalacticTactics.View
                 cols[k] = new Color(ground, rock, snow, sand);
             }
             mesh.colors = cols;
+            // UV = position au sol : le shader en tire le relief fin (tangentes alignées sur x et z).
+            var uvs = new Vector2[verts.Length];
+            for (int k = 0; k < verts.Length; k++) uvs[k] = new Vector2(verts[k].x, verts[k].z);
+            mesh.uv = uvs;
+            mesh.RecalculateTangents();
             mesh.RecalculateBounds();
 
             var go = new GameObject("Terrain");
@@ -344,7 +364,11 @@ namespace GalacticTactics.View
             {
                 var def = GameConfig.Buildings[st.buildings[i]];
                 var go = Spawn("bat_" + def.Sprite, FootprintCenter(st.buildingTiles[i], def.Tiles, SlabTop), objectsRoot);
-                if (go != null) go.name = def.Name;
+                if (go != null)
+                {
+                    go.name = def.Name;
+                    AddSmoke(go);
+                }
             }
             foreach (var q in st.queue)
             {
@@ -424,6 +448,7 @@ namespace GalacticTactics.View
             var baked = BakedMaterial(model);
             foreach (var r in go.GetComponentsInChildren<MeshRenderer>())
             {
+                if (IsSmokeMarker(r.transform)) { r.enabled = false; continue; }
                 var mats = r.sharedMaterials;
                 for (int k = 0; k < mats.Length; k++) mats[k] = baked != null ? baked : Convert(mats[k]);
                 r.sharedMaterials = mats;
@@ -511,6 +536,7 @@ namespace GalacticTactics.View
         {
             public DecorPart part;
             public bool instanced;
+            public bool shadows; // seuls les arbres de la carte portent une ombre (le paysage lointain non : trop coûteux)
             public readonly List<Matrix4x4[]> chunks = new();
             public int last; // exemplaires dans le dernier paquet
 
@@ -562,7 +588,7 @@ namespace GalacticTactics.View
         {
             string key = Surface.BiomeKey(map.Biome);
             if (outerDecor.Count == 0) BuildOuterDecor(key);
-            var items = new List<(string model, Matrix4x4 m)>(outerDecor);
+            var items = new List<(string model, Matrix4x4 m)>();
 
             var occupied = Surface.Occupied(st);
             for (int j = 0; j < map.Size; j++)
@@ -589,19 +615,24 @@ namespace GalacticTactics.View
 
             // Regroupement par morceau de modèle.
             decorBatches.Clear();
-            var byPart = new Dictionary<(Mesh, int, Material), DecorBatch>();
-            foreach (var (model, m) in items)
-            foreach (var p in DecorParts(model))
+            var byPart = new Dictionary<(Mesh, int, Material, bool), DecorBatch>();
+            void Batch(List<(string model, Matrix4x4 m)> list, bool shadows)
             {
-                if (!byPart.TryGetValue((p.mesh, p.sub, p.mat), out var b))
+                foreach (var (model, m) in list)
+                foreach (var p in DecorParts(model))
                 {
-                    b = new DecorBatch { part = p, instanced = SystemInfo.supportsInstancing && p.mat.shader.name.StartsWith("GalacticTactics/Building") };
-                    if (b.instanced) p.mat.enableInstancing = true;
-                    byPart[(p.mesh, p.sub, p.mat)] = b;
-                    decorBatches.Add(b);
+                    if (!byPart.TryGetValue((p.mesh, p.sub, p.mat, shadows), out var b))
+                    {
+                        b = new DecorBatch { part = p, shadows = shadows, instanced = SystemInfo.supportsInstancing && p.mat.shader.name.StartsWith("GalacticTactics/Building") };
+                        if (b.instanced) p.mat.enableInstancing = true;
+                        byPart[(p.mesh, p.sub, p.mat, shadows)] = b;
+                        decorBatches.Add(b);
+                    }
+                    b.Add(m * p.local);
                 }
-                b.Add(m * p.local);
             }
+            Batch(items, true);
+            Batch(outerDecor, false);
         }
 
         void LateUpdate()
@@ -613,10 +644,10 @@ namespace GalacticTactics.View
                 int count = c == b.chunks.Count - 1 ? b.last : b.chunks[c].Length;
                 if (b.instanced)
                     Graphics.DrawMeshInstanced(b.part.mesh, b.part.sub, b.part.mat, b.chunks[c], count, null,
-                        UnityEngine.Rendering.ShadowCastingMode.Off, true, Layer, Cam);
+                        b.shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off, true, Layer, Cam);
                 else
                     for (int k = 0; k < count; k++)
-                        Graphics.DrawMesh(b.part.mesh, b.chunks[c][k], b.part.mat, Layer, Cam, b.part.sub, null, false, true);
+                        Graphics.DrawMesh(b.part.mesh, b.chunks[c][k], b.part.mat, Layer, Cam, b.part.sub, null, b.shadows, true);
             }
         }
 
@@ -724,6 +755,7 @@ namespace GalacticTactics.View
                 if (ghost != null)
                     foreach (var r in ghost.GetComponentsInChildren<MeshRenderer>())
                     {
+                        if (IsSmokeMarker(r.transform)) { r.enabled = false; continue; }
                         var mats = new Material[r.sharedMaterials.Length];
                         for (int k = 0; k < mats.Length; k++) mats[k] = ghostMat;
                         r.sharedMaterials = mats;
@@ -738,6 +770,128 @@ namespace GalacticTactics.View
                 Place(ghost.transform, src.transform, FootprintCenter(at, def.Tiles, 0.01f), 0f, 1f);
             }
             ShapeFrame(ghostFrame, at, def.Tiles, new Color(color.r, color.g, color.b, 0.95f));
+        }
+
+        // ---------------------------------------------------------------- Fumée (particules)
+        // Les modèles portent des repères (objets « fumee_N » ou « vapeur_N », exportés par blender_export.py) :
+        // le repère est caché et remplacé par un panache de particules qui monte et se disperse au vent.
+
+        Material smokeMat;
+        static readonly Vector3 Wind = new(0.35f, 0f, 0.12f);
+
+        static bool IsSmokeMarker(Transform t) => t.name.StartsWith("fumee") || t.name.StartsWith("vapeur");
+
+        void AddSmoke(GameObject building)
+        {
+            foreach (var r in building.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (!IsSmokeMarker(r.transform)) continue;
+                var at = r.bounds.center; // centre du repère, quels que soient les axes de l'import
+                SmokePlume(building.transform, at, r.transform.name.StartsWith("vapeur"));
+            }
+        }
+
+        void SmokePlume(Transform parent, Vector3 at, bool steam)
+        {
+            if (smokeMat == null)
+            {
+                smokeMat = new Material(Shader.Find("GalacticTactics/Smoke3D")) { name = "Fumée" };
+                smokeMat.mainTexture = PuffTexture();
+                ApplyNight();
+            }
+            var go = new GameObject(steam ? "Vapeur" : "Fumée");
+            go.transform.SetParent(parent, false);
+            go.transform.position = at;
+            go.transform.rotation = Quaternion.Euler(-90f, 0f, 0f); // le cône émet vers le haut
+
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true;
+            main.prewarm = true;
+            main.duration = 5f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = steam ? new ParticleSystem.MinMaxCurve(6f, 8f) : new ParticleSystem.MinMaxCurve(5f, 7f);
+            main.startSpeed = steam ? new ParticleSystem.MinMaxCurve(0.35f, 0.5f) : new ParticleSystem.MinMaxCurve(0.25f, 0.4f);
+            main.startSize = steam ? new ParticleSystem.MinMaxCurve(0.45f, 0.65f) : new ParticleSystem.MinMaxCurve(0.15f, 0.25f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.startColor = steam ? new Color(0.96f, 0.96f, 0.97f, 0.55f) : new Color(0.42f, 0.4f, 0.39f, 0.6f);
+            main.maxParticles = 80;
+            main.gravityModifier = steam ? -0.01f : -0.02f;
+
+            var emission = ps.emission;
+            emission.rateOverTime = steam ? 7f : 6f;
+
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = steam ? 12f : 8f;
+            shape.radius = steam ? 0.22f : 0.04f;
+
+            // Le vent pousse le panache, qui ralentit en montant.
+            var vel = ps.velocityOverLifetime;
+            vel.enabled = true;
+            vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(Wind.x * 0.6f, Wind.x);
+            vel.y = new ParticleSystem.MinMaxCurve(0f, 0f);
+            vel.z = new ParticleSystem.MinMaxCurve(Wind.z * 0.6f, Wind.z);
+            var limit = ps.limitVelocityOverLifetime;
+            limit.enabled = true;
+            limit.limit = 0.6f;
+            limit.dampen = 0.08f;
+
+            // Les volutes grossissent et s'effacent.
+            var size = ps.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.5f), new Keyframe(0.4f, 1.6f), new Keyframe(1f, steam ? 3.2f : 3.6f)));
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.12f), new GradientAlphaKey(0.55f, 0.55f), new GradientAlphaKey(0f, 1f) });
+            col.color = g;
+            var rot = ps.rotationOverLifetime;
+            rot.enabled = true;
+            rot.z = new ParticleSystem.MinMaxCurve(-0.25f, 0.25f);
+            var noise = ps.noise;
+            noise.enabled = true;
+            noise.strength = 0.12f;
+            noise.frequency = 0.4f;
+            noise.scrollSpeed = 0.2f;
+
+            var pr = go.GetComponent<ParticleSystemRenderer>();
+            pr.sharedMaterial = smokeMat;
+            pr.renderMode = ParticleSystemRenderMode.Billboard;
+            pr.sortMode = ParticleSystemSortMode.Distance;
+            pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            pr.receiveShadows = false;
+            pr.maxParticleSize = 2f;
+            ps.Play();
+        }
+
+        /// <summary>Volute de fumée : disque très doux aux bords irréguliers (bruit), blanc, opacité en alpha.</summary>
+        static Texture2D PuffTexture()
+        {
+            const int N = 64;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { name = "Volute", wrapMode = TextureWrapMode.Clamp };
+            var fn = new FastNoiseLite(7);
+            fn.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            fn.SetFractalType(FastNoiseLite.FractalType.FBm);
+            fn.SetFractalOctaves(4);
+            fn.SetFrequency(0.08f);
+            var px = new Color[N * N];
+            for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float dx = (x + 0.5f) / N * 2 - 1, dy = (y + 0.5f) / N * 2 - 1;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float n = fn.GetNoise(x, y) * 0.5f + 0.5f;
+                float a = Mathf.Clamp01(1f - d / (0.6f + 0.4f * n));
+                a = a * a * (3 - 2 * a) * Mathf.Lerp(0.55f, 1f, n);
+                px[y * N + x] = new Color(1, 1, 1, a);
+            }
+            tex.SetPixels(px);
+            tex.Apply(true);
+            return tex;
         }
 
         // ---------------------------------------------------------------- Jour et nuit
@@ -765,6 +919,7 @@ namespace GalacticTactics.View
             sh.AddDirectionalLight(Vector3.up, (RenderSettings.ambientSkyColor - RenderSettings.ambientEquatorColor) * 1.2f, 1f);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Custom;
             RenderSettings.ambientProbe = sh;
+            UpdateSkyReflection(sky, RenderSettings.ambientSkyColor, RenderSettings.ambientGroundColor);
             sun.intensity = Mathf.Lerp(1.25f, 0.22f, n);
             sun.color = Color.Lerp(new Color(1f, 0.95f, 0.86f), new Color(0.55f, 0.65f, 1f), n);
             sun.shadowStrength = Mathf.Lerp(0.8f, 0.35f, n);
@@ -782,6 +937,46 @@ namespace GalacticTactics.View
                 m.SetColor("_EmissionColor", e);
             }
             foreach (var bm in bakedMats.Values) if (bm != null) bm.SetFloat("_Night", n);
+            // Fumée éclairée par le ciel : claire le jour, bleutée et sombre la nuit (un peu de lueur de la ville).
+            if (smokeMat != null) smokeMat.SetColor("_Tint", Color.Lerp(new Color(1f, 0.98f, 0.95f), new Color(0.24f, 0.26f, 0.34f), n));
+        }
+
+        Cubemap skyCube;
+
+        /// <summary>
+        /// Reflets du ciel (vitres, carrosseries, métal) : sans ciel dans la scène, Unity n'a rien à refléter
+        /// et les surfaces brillantes paraissent noires. Petit dégradé ciel / horizon / sol calculé ici.
+        /// </summary>
+        void UpdateSkyReflection(Color horizon, Color zenith, Color ground)
+        {
+            const int N = 16;
+            if (skyCube == null) skyCube = new Cubemap(N, TextureFormat.RGBA32, false) { name = "Reflets du ciel" };
+            var px = new Color[N * N];
+            foreach (CubemapFace face in System.Enum.GetValues(typeof(CubemapFace)))
+            {
+                if (face == CubemapFace.Unknown) continue;
+                for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float u = (x + 0.5f) / N * 2 - 1, v = (y + 0.5f) / N * 2 - 1;
+                    Vector3 d = face switch
+                    {
+                        CubemapFace.PositiveX => new Vector3(1, -v, -u),
+                        CubemapFace.NegativeX => new Vector3(-1, -v, u),
+                        CubemapFace.PositiveY => new Vector3(u, 1, v),
+                        CubemapFace.NegativeY => new Vector3(u, -1, -v),
+                        CubemapFace.PositiveZ => new Vector3(u, -v, 1),
+                        _ => new Vector3(-u, -v, -1),
+                    };
+                    float h = d.normalized.y;
+                    px[y * N + x] = h >= 0 ? Color.Lerp(horizon, zenith, Mathf.Sqrt(h)) : Color.Lerp(horizon * 0.6f, ground, Mathf.Sqrt(-h));
+                }
+                skyCube.SetPixels(px, face);
+            }
+            skyCube.Apply();
+            RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+            RenderSettings.customReflectionTexture = skyCube;
+            RenderSettings.reflectionIntensity = 1f;
         }
 
         Color SkyColor() => map.Biome switch
@@ -842,6 +1037,7 @@ namespace GalacticTactics.View
             {
                 RenderSettings.fogStartDistance = 34f + distance * 0.4f;
                 RenderSettings.fogEndDistance = 80f + distance * 0.8f;
+                QualitySettings.shadowDistance = Mathf.Clamp(distance * 2.2f + 8f, 18f, 90f);
             }
         }
     }

@@ -30,8 +30,19 @@ def reset_scene(samples=48):
     sc.render.engine = "CYCLES"
     sc.cycles.samples = samples
     sc.cycles.use_denoising = True
+    # Carte graphique si possible (OptiX puis CUDA) : rendus et cuissons beaucoup plus rapides.
+    sc.cycles.device = "CPU"
     try:
-        sc.cycles.device = "CPU"
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for kind in ("OPTIX", "CUDA"):
+            prefs.compute_device_type = kind
+            prefs.get_devices()
+            gpus = [d for d in prefs.devices if d.type == kind]
+            if gpus:
+                for d in prefs.devices:
+                    d.use = d.type == kind
+                sc.cycles.device = "GPU"
+                break
     except Exception:
         pass
     sc.cycles.use_adaptive_sampling = True

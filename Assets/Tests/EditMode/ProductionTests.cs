@@ -24,7 +24,7 @@ namespace GalacticTactics.Tests
             player = s.Player;
             planet = TestGame.Factory(s);
             player.money = 10_000_000;
-            // Modèles utilisés par les tests : chasseur (laser), destroyer (coques lourdes), blindé.
+            // Modèles utilisés par les tests : chasseur (astronautique, connue au départ), destroyer (astronautique), blindé.
             TestGame.Learn(s, Research.TechFor(UnitType.Chasseur).Id, Research.TechFor(UnitType.Destroyer).Id);
         }
 

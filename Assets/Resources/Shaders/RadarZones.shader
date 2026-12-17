@@ -1,5 +1,6 @@
 // Zones radar calculées par pixel : bords nets à tout niveau de zoom, cercles jamais coupés.
-// Chaque cercle : (x, y, rayon, index de couleur). Les cercles d'un même empire fusionnent en une zone unie (union lissée) ;
+// Chaque cercle : (x, y, rayon, index de couleur). Les cercles d'un même empire forment une zone unie qui suit
+// exactement les cercles des radars (union simple, aucun lissage : deux cercles restent deux arcs de cercle) ;
 // entre deux empires, la frontière passe à égale distance des deux zones.
 Shader "GalacticTactics/RadarZones"
 {
@@ -42,20 +43,12 @@ Shader "GalacticTactics/RadarZones"
                 return o;
             }
 
-            // Maximum lissé : se confond avec max() quand les valeurs sont éloignées, arrondit le raccord sinon.
-            #define BLEND 6.0
-            float smax(float a, float b)
-            {
-                float h = max(BLEND - abs(a - b), 0) / BLEND;
-                return max(a, b) + h * h * BLEND * 0.25;
-            }
-
             fixed4 frag(v2f i) : SV_Target
             {
                 // u = marge à l'intérieur de la zone (rayon - distance), maximum par empire.
                 // On garde les deux meilleurs empires (distincts) pour tracer les frontières.
-                // Les cercles d'un même empire sont fusionnés en douceur (union lissée) : une seule zone unie,
-                // sans arête ni pointe là où deux radars se croisent. b = meilleur cercle brut (pour les points du bord).
+                // Les cercles d'un même empire sont réunis tels quels (le bord suit exactement chaque cercle).
+                // b = meilleur cercle (pour les points du bord).
                 float u1 = -1e5, u2 = -1e5, b1 = -1e5, b2 = -1e5;
                 int o1 = -1, o2 = -1;
                 float2 c1 = 0, c2 = 0;
@@ -69,12 +62,12 @@ Shader "GalacticTactics/RadarZones"
                     int o = (int)c.w;
                     if (o == o1)
                     {
-                        u1 = smax(u1, v);
+                        u1 = max(u1, v);
                         if (v > b1) { b1 = v; c1 = c.xy; r1 = c.z; }
                     }
                     else if (o == o2)
                     {
-                        u2 = smax(u2, v);
+                        u2 = max(u2, v);
                         if (v > b2) { b2 = v; c2 = c.xy; r2 = c.z; }
                     }
                     else if (v > u1)
@@ -128,7 +121,7 @@ Shader "GalacticTactics/RadarZones"
                     float m = -1e5;
                     [loop]
                     for (int j = 0; j < _MaskCount; j++)
-                        m = max(m, _Mask[j].z - distance(i.world, _Mask[j].xy));
+                        m = max(m, _Mask[j].z - distance(i.world, _Mask[j].xy)); // mêmes cercles exacts que la zone jaune
                     float pm = max(fwidth(m), 1e-4);
                     a *= saturate(0.5 - m / pm);
                 }

@@ -146,7 +146,7 @@ namespace GalacticTactics.UI
             {
                 fill.anchorMax = new Vector2(q.Ratio, 1);
                 int size = GameConfig.Buildings[q.building].Tiles;
-                var world = view.FootprintCenter(new Vector2Int(q.tileX, q.tileY), size, 0.55f * size + 0.3f);
+                var world = view.FootprintCenter(new Vector2Int(q.tileX, q.tileY), size, 0.9f * size + 0.8f); // au-dessus de la grue
                 var sp = view.Cam.WorldToScreenPoint(world);
                 bool visible = sp.z > 0;
                 bar.gameObject.SetActive(visible);
@@ -212,7 +212,7 @@ namespace GalacticTactics.UI
                 if (!def.Buildable) continue;
                 var d = def;
                 var card = UIKit.Panel(content, UIKit.CardColor, "Card");
-                UIKit.Size(card, 112);
+                UIKit.Size(card, 136);
                 var button = card.gameObject.AddComponent<Button>();
                 button.targetGraphic = card;
                 var cb = button.colors;
@@ -226,29 +226,49 @@ namespace GalacticTactics.UI
                 icon.raycastTarget = false;
                 UIKit.Place(icon.rectTransform, new Vector2(0, 0.5f), new Vector2(6, 0), new Vector2(104, 104));
 
-                var name = UISkin.Text(card.transform, d.Name, 26, UISkin.TextSteel, UISkin.FontBold, TextAnchor.UpperLeft);
-                UIKit.Stretch(name.rectTransform, 118, 50, 8, 8);
-                var sub = UISkin.Text(card.transform, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerLeft);
-                UIKit.Stretch(sub.rectTransform, 118, 6, 8, 40);
+                // Trois bandes fixes (nom / description / prix) : le texte rétrécit au lieu de déborder.
+                var name = UISkin.Text(card.transform, d.Name, 26, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleLeft);
+                CardBand(name, 18, 98, 6);   // haut : 32 px
+                var desc = UISkin.Text(card.transform, d.Description, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleLeft);
+                CardBand(desc, 16, 38, 38);  // milieu : 60 px (deux lignes)
+                var sub = UISkin.Text(card.transform, "", UIMetrics.TextMin, UIKit.Gold, UISkin.FontBody, TextAnchor.MiddleLeft);
+                CardBand(sub, 16, 6, 100);   // bas : 30 px
                 cards.Add((d, button, card, sub));
             }
             liveUpdates.Add(UpdateCards);
         }
 
+        /// <summary>Place un texte de carte dans une bande horizontale (marges en px depuis le bas et le haut de la carte), une seule taille de police qui rétrécit si besoin.</summary>
+        static void CardBand(Text t, int minSize, float bottom, float top)
+        {
+            var r = t.rectTransform;
+            r.anchorMin = Vector2.zero;
+            r.anchorMax = Vector2.one;
+            r.offsetMin = new Vector2(118, bottom);
+            r.offsetMax = new Vector2(-8, -top);
+            t.verticalOverflow = VerticalWrapMode.Truncate;
+            t.resizeTextForBestFit = true;
+            t.resizeTextMinSize = minSize;
+            t.resizeTextMaxSize = t.fontSize;
+        }
+
         void UpdateCards()
         {
+            var empire = s.Empire(st.ownerId);
             foreach (var (def, button, frame, sub) in cards)
             {
+                // Bâtiments pas encore débloqués par la recherche : on ne les montre pas.
+                bool unlocked = empire == null || Research.IsUnlocked(empire, def.Type);
+                if (frame.gameObject.activeSelf != unlocked) frame.gameObject.SetActive(unlocked);
+                if (!unlocked) continue;
+
                 bool can = GameRules.CanBuild(s, st, def.Type, out var reason);
                 button.interactable = can;
                 bool selected = placing == def.Type;
                 frame.color = selected ? new Color(0.35f, 0.27f, 0.1f, 0.98f) : UIKit.CardColor;
                 string price = GameConfig.Money(def.Cost);
-                sub.text = can || reason == null
-                    ? $"{def.Description}\n<color=#{UIKit.Hex(UIKit.Gold)}>{price}</color>"
-                    : reason.StartsWith("Recherche")
-                        ? $"{def.Description}\n<color=#{UIKit.Hex(UIKit.Bad)}>Recherche requise</color>"
-                        : $"{def.Description}\n<color=#{UIKit.Hex(UIKit.Bad)}>{price}  •  {reason}</color>";
+                sub.text = can || reason == null ? price : $"{price}  •  {reason}";
+                sub.color = can || reason == null ? UIKit.Gold : UIKit.Bad;
             }
         }
 

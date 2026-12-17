@@ -21,7 +21,7 @@ namespace GalacticTactics.UI
         CameraController camCtrl;
         Camera cam;
 
-        Text moneyText, incomeText, clockText;
+        Text moneyText, incomeText;
         Button idleButton, radarButton, researchButton;
         GameObject researchModal;
         GameObject radarModal;
@@ -91,9 +91,11 @@ namespace GalacticTactics.UI
             // Haut gauche, dans l'ordre : vitesse du jeu | trésorerie | horloge.
             var top = UIKit.Panel(root, UIKit.PanelColor, "TopBar");
             UIKit.Place(top.rectTransform, new Vector2(0, 1), new Vector2(16, -12), new Vector2(924, 112));
-            var h = UIKit.HLayout(top, 16);
+            var h = UIKit.HLayout(top, 12);
             h.padding = new RectOffset(8, 8, 8, 8);
             h.childForceExpandWidth = false;
+            // La barre prend juste la largeur de son contenu.
+            top.gameObject.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var speeds = UIKit.NewRect(top.transform, "Speed");
             UIKit.Size(speeds, -1, 4 * UIMetrics.MinTouch + 3 * 8);
@@ -112,21 +114,34 @@ namespace GalacticTactics.UI
                 speedButtons.Add((sp, b, b.GetComponent<Image>(), glyph));
             }
 
-            // Trésorerie : encart sombre, montant + revenus par minute.
-            var moneyBox = UIKit.Panel(top.transform, UIKit.CardColor, "Money");
-            UIKit.Size(moneyBox, -1, 290);
-            var mv = UIKit.VLayout(moneyBox, 0, 0, TextAnchor.MiddleCenter);
-            mv.padding = new RectOffset(16, 16, 4, 4);
-            moneyText = UISkin.Text(moneyBox.transform, "", 38, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleCenter);
-            UIKit.Size(moneyText, 48);
-            incomeText = UISkin.Text(moneyBox.transform, "", UIMetrics.TextMin, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleCenter);
-            UIKit.Size(incomeText, 30);
-
-            // Horloge de la partie.
-            var clockBox = UIKit.Panel(top.transform, UIKit.CardColor, "Clock");
-            UIKit.Size(clockBox, -1, 170);
-            clockText = UISkin.Text(clockBox.transform, "", 34, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
-            UIKit.Stretch(clockText.rectTransform);
+            // Trésorerie : plaque métallique (même cadre que les boutons), pièce gravée, montant et revenus.
+            var moneyBox = UIKit.NewRect(top.transform, "Money");
+            var plate = moneyBox.gameObject.AddComponent<Image>();
+            plate.sprite = UISkin.Sprite("btn_normal");
+            plate.type = Image.Type.Sliced;
+            plate.raycastTarget = false;
+            UIKit.Size(moneyBox, -1, 226);
+            var mh = UIKit.HLayout(moneyBox, 6, 0, TextAnchor.MiddleLeft);
+            mh.padding = new RectOffset(12, 14, 6, 6);
+            mh.childForceExpandHeight = false;
+            var coin = UIKit.NewRect(moneyBox, "Coin").gameObject.AddComponent<Image>();
+            coin.sprite = UISkin.Sprite("icon_credits");
+            coin.preserveAspect = true;
+            coin.raycastTarget = false;
+            UIKit.Size(coin, 46, 46);
+            var lines = UIKit.NewRect(moneyBox, "Lines");
+            UIKit.Size(lines, -1, -1, 1);
+            var mv = UIKit.VLayout(lines, 0, 0, TextAnchor.MiddleLeft);
+            mv.childForceExpandHeight = false;
+            moneyText = UISkin.Text(lines, "", 30, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleLeft);
+            UIKit.Size(moneyText, 34);
+            incomeText = UISkin.Text(lines, "", UIMetrics.TextMin, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleLeft);
+            UIKit.Size(incomeText, 26);
+            // Les grosses sommes rétrécissent au lieu de déborder de la plaque.
+            moneyText.resizeTextForBestFit = true;
+            moneyText.resizeTextMinSize = 22;
+            moneyText.resizeTextMaxSize = 30;
+            moneyText.horizontalOverflow = HorizontalWrapMode.Wrap;
 
             // Haut droite : menu.
             var menuButton = UISkin.Button(root, "MENU", OpenMenu, fontSize: 30, wings: false);
@@ -207,11 +222,9 @@ namespace GalacticTactics.UI
 
             moneyText.text = GameConfig.Money(Player.money);
             double net = GameRules.NetPerMin(s, Player);
-            incomeText.text = GameConfig.SignedMoney(net) + " / min";
+            incomeText.text = GameConfig.SignedMoney(net) + "/min";
             incomeText.color = net >= 0 ? UIKit.Good : UIKit.Bad;
             if (!Mathf.Approximately(shownSpeed, app.Speed)) RefreshSpeedButtons();
-            clockText.text = app.Speed == 0 ? "EN PAUSE" : GameConfig.Duration(s.gameTime);
-            clockText.color = app.Speed == 0 ? UIKit.Gold : UISkin.TextSteel;
 
             UIKit.SetLabel(radarButton, $"RADAR  {GameRules.CurrentRadar(Player).Range:0}");
             UIKit.SetLabel(researchButton, string.IsNullOrEmpty(Player.researching) ? "RECHERCHE" : $"RECHERCHE {Research.Progress(Player) * 100:0} %");
@@ -525,14 +538,6 @@ namespace GalacticTactics.UI
             Line($"Production {st.fabrication} %   •   Capacité {GameConfig.People(Population.Capacity(st))} habitants", UIMetrics.TextMin, UISkin.TextDim);
             Line($"Production par minute : vaisseaux {PerMin(st, GameRules.Lane.Vaisseaux)}   •   blindés {PerMin(st, GameRules.Lane.Blindes)}", UIMetrics.TextMin, UISkin.TextDim);
             Line($"Garnison : {GameRules.GroundComposition(st)}   •   {GameRules.CurrentRadar(Player).Name} : portée {GameRules.CurrentRadar(Player).Range:0}", UIMetrics.TextMin, UISkin.TextSteel);
-
-            Section("BÂTIMENTS");
-            if (st.buildings.Count == 0) Line("Aucun bâtiment.", UIMetrics.TextMin, UISkin.TextDim);
-            foreach (var def in GameConfig.Buildings.Values)
-            {
-                int n = st.CountOf(def.Type);
-                if (n > 0) Line(n > 1 ? $"• {def.Name}  x{n}" : $"• {def.Name}", 28, UISkin.TextSteel);
-            }
         }
 
         /// <summary>Habitants, moral, impôts, revenus et besoins : valeurs mises à jour en continu.</summary>
@@ -871,6 +876,15 @@ namespace GalacticTactics.UI
                 if (star != null && !ordering.IsMoving && ordering.starId == star.id) { CycleStar(star); return; }
                 // Toucher un autre de ses vaisseaux dans l'espace : on le sélectionne.
                 if (fleetInSpace && fleet != ordering) { SelectFleet(fleet); return; }
+                // Nouveau toucher sur le vaisseau sélectionné lui-même (dans l'espace, au-dessus d'une planète ou non) :
+                // ce n'est pas un ordre de déplacement. On passe à la planète en dessous, sinon on désélectionne.
+                if (fleet == ordering)
+                {
+                    SelectFleet(null);
+                    if (star != null) { cycleStarId = star.id; Select(star); }
+                    else Select(null);
+                    return;
+                }
                 SendSelectedFleet(star, world);
                 return;
             }
@@ -1163,7 +1177,7 @@ namespace GalacticTactics.UI
             var overlay = UIKit.Overlay(transform, new Color(0, 0, 0, 0.6f));
             menuModal = overlay.gameObject;
             var panel = UISkin.Panel(overlay.transform);
-            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(600, 560));
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(600, 610));
             var v = UIKit.VLayout(panel, UIMetrics.TouchGap, 0, TextAnchor.MiddleCenter);
             v.padding = new RectOffset(90, 90, 40, 40);
             UIKit.Size(UISkin.Text(panel.transform, "MENU", 44, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle, TextAnchor.MiddleCenter), 60);
@@ -1179,6 +1193,8 @@ namespace GalacticTactics.UI
                 SaveSystem.Save(s);
                 app.ShowHub();
             }, fontSize: UIMetrics.TextButton), 100);
+            // Temps de jeu (retiré du bandeau du haut).
+            UIKit.Size(UISkin.Text(panel.transform, $"Temps de jeu : {GameConfig.Duration(s.gameTime)}", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter), 36);
         }
 
         void CloseMenu()

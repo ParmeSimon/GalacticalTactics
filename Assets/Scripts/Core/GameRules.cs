@@ -271,8 +271,8 @@ namespace GalacticTactics.Core
             Vector2.Distance(f.Position, point) / FleetSpeed(f);
 
         /// <summary>
-        /// Classe de vitesse d'une flotte (6, 8, 10 ou 12) : celle du plus lent de ses navires principaux.
-        /// Les petits vaisseaux (chasseurs…) suivent ; seuls, ils vont à leur propre vitesse (6).
+        /// Classe de vitesse d'une flotte (6 de base, plus le propulseur monté) : celle du plus lent de ses navires principaux.
+        /// Les petits vaisseaux (chasseurs…) suivent ; seuls, ils vont à leur propre vitesse.
         /// </summary>
         public static int SpeedClass(FleetData f)
         {
@@ -280,16 +280,16 @@ namespace GalacticTactics.Core
             foreach (var t in f.Ships)
             {
                 var d = GameConfig.Units[t];
-                int sp = Equipment.SpeedClass(f.ownerId, t); // propulseur auxiliaire compris
+                int sp = Equipment.SpeedClass(f.ownerId, t); // propulseur compris
                 if (d.IsFighter) small = Mathf.Min(small, sp);
                 else main = Mathf.Min(main, sp);
             }
             return main != int.MaxValue ? main : small != int.MaxValue ? small : 6;
         }
 
-        /// <summary>Unités de carte par seconde, recherches comprises.</summary>
+        /// <summary>Unités de carte par seconde, propulseurs compris.</summary>
         public static float FleetSpeed(FleetData f) =>
-            SpeedClass(f) * 0.1f * GameConfig.FleetSpeedScale * Research.SpeedMultiplier(f.ownerId);
+            SpeedClass(f) * 0.1f * GameConfig.FleetSpeedScale;
 
         /// <summary>Vaisseau le plus important de la flotte (le plus solide) ; un vaisseau colon ne mène jamais une flotte de guerre.</summary>
         public static UnitType Lead(FleetData f)

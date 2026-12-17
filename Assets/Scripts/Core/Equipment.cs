@@ -73,7 +73,11 @@ namespace GalacticTactics.Core
             new() { Id = "bouclier_phase", Name = "Bouclier à phase", Slot = EquipSlot.Bouclier, Hull = 100, Cost = 7000 },
             new() { Id = "bouclier_quantique", Name = "Bouclier quantique", Slot = EquipSlot.Bouclier, Hull = 220, Cost = 15000 },
             new() { Id = "calculateur_tir", Name = "Calculateur de tir", Slot = EquipSlot.Module, Attack = 8, Cost = 3500 },
-            new() { Id = "propulseur_aux", Name = "Propulseur auxiliaire", Slot = EquipSlot.Module, Speed = 2, Cost = 4000 },
+            // Propulseurs : tous les vaisseaux vont à la vitesse 6, seuls les propulseurs les accélèrent.
+            new() { Id = "propulseur_ionique", Name = "Propulseur ionique", Slot = EquipSlot.Module, Speed = 2, Cost = 2000 },
+            new() { Id = "propulseur_aux", Name = "Propulseur auxiliaire", Slot = EquipSlot.Module, Speed = 4, Cost = 4000 },
+            new() { Id = "propulseur_plasma", Name = "Propulseur à plasma", Slot = EquipSlot.Module, Speed = 6, Cost = 7000 },
+            new() { Id = "hyperpropulseur", Name = "Hyperpropulseur", Slot = EquipSlot.Module, Speed = 8, Cost = 12000 },
             new() { Id = "nano_reparateurs", Name = "Nano-réparateurs", Slot = EquipSlot.Module, Hull = 60, Cost = 6000 },
 
             // ---- Terrestre ----

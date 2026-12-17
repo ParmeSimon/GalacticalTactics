@@ -112,26 +112,36 @@ namespace GalacticTactics.Core
             // ================= SPATIAL : vaisseaux, missiles, boucliers, modules, radars =================
             // Vaisseaux
             new() { Id = "spatial", Name = "Astronautique", Category = TechCategory.Spatial, Level = 0, Row = 0,
-                Description = "Chantier spatial et vaisseau colon.",
-                Buildings = new[] { BuildingType.ChantierSpatial }, Units = new[] { UnitType.VaisseauColon } },
+                Description = "Chantier spatial, vaisseau colon, chasseur et destroyer.",
+                Buildings = new[] { BuildingType.ChantierSpatial }, Units = new[] { UnitType.VaisseauColon, UnitType.Chasseur, UnitType.Destroyer } },
             new() { Id = "laser", Name = "Armes laser", Category = TechCategory.Spatial, Level = 1, Row = 0,
-                Description = "Débloque le chasseur et la corvette.", Cost = 30000, Seconds = 80,
-                Requires = new[] { "spatial" }, Units = new[] { UnitType.Chasseur, UnitType.Corvette } },
+                Description = "Débloque le destroyer lourd.", Cost = 30000, Seconds = 80,
+                Requires = new[] { "spatial" }, Units = new[] { UnitType.DestroyerLourd } },
             new() { Id = "croiseur", Name = "Coques lourdes", Category = TechCategory.Spatial, Level = 3, Row = 0,
-                Description = "Débloque la corvette lourde et le destroyer.", Cost = 60000, Seconds = 140,
-                Requires = new[] { "laser", "propulsion" }, Units = new[] { UnitType.CorvetteLourde, UnitType.Destroyer } },
+                Description = "Débloque la corvette.", Cost = 60000, Seconds = 140,
+                Requires = new[] { "laser", "propulsion" }, Units = new[] { UnitType.Corvette } },
             new() { Id = "particules", Name = "Canons à particules", Category = TechCategory.Spatial, Level = 4, Row = 0,
-                Description = "Débloque le destroyer lourd.", Cost = 90000, Seconds = 170,
-                Requires = new[] { "croiseur" }, Units = new[] { UnitType.DestroyerLourd } },
+                Description = "Débloque la corvette lourde.", Cost = 90000, Seconds = 170,
+                Requires = new[] { "croiseur" }, Units = new[] { UnitType.CorvetteLourde } },
             new() { Id = "amiral", Name = "Vaisseau amiral", Category = TechCategory.Spatial, Level = 5, Row = 0,
                 Description = "Débloque le vaisseau amiral, le plus puissant navire.", Cost = 160000, Seconds = 220,
                 Requires = new[] { "particules" }, Units = new[] { UnitType.VaisseauAmiral } },
+            // Propulseurs (vitesse de base 6 pour tous les vaisseaux)
             new() { Id = "propulsion", Name = "Propulsion ionique", Category = TechCategory.Spatial, Level = 1, Row = 1,
-                Description = "Vitesse de tous vos vaisseaux +30 %.", Cost = 25000, Seconds = 70,
-                Requires = new[] { "spatial" } },
+                Description = "Module : vitesse +2.", Cost = 25000, Seconds = 70,
+                Requires = new[] { "spatial" }, Equipment = new[] { "propulseur_ionique" } },
             new() { Id = "chasseurs", Name = "Chasseurs lourds", Category = TechCategory.Spatial, Level = 2, Row = 1,
                 Description = "Débloque le super chasseur et l'intercepteur.", Cost = 40000, Seconds = 100,
                 Requires = new[] { "laser" }, Units = new[] { UnitType.SuperChasseur, UnitType.Intercepteur } },
+            new() { Id = "propaux", Name = "Propulseur auxiliaire", Category = TechCategory.Spatial, Level = 3, Row = 1,
+                Description = "Module : vitesse +4.", Cost = 45000, Seconds = 110,
+                Requires = new[] { "propulsion" }, Equipment = new[] { "propulseur_aux" } },
+            new() { Id = "propplasma", Name = "Propulsion à plasma", Category = TechCategory.Spatial, Level = 4, Row = 1,
+                Description = "Module : vitesse +6.", Cost = 80000, Seconds = 160,
+                Requires = new[] { "propaux" }, Equipment = new[] { "propulseur_plasma" } },
+            new() { Id = "hyperprop", Name = "Hyperpropulsion", Category = TechCategory.Spatial, Level = 5, Row = 1,
+                Description = "Module : vitesse +8.", Cost = 140000, Seconds = 210,
+                Requires = new[] { "propplasma" }, Equipment = new[] { "hyperpropulseur" } },
             // Missiles
             new() { Id = "missiles", Name = "Missiles à fusion", Category = TechCategory.Spatial, Level = 1, Row = 2,
                 Description = "Équipement missile : attaque +6 par emplacement.", Cost = 20000, Seconds = 60,
@@ -156,9 +166,6 @@ namespace GalacticTactics.Core
             new() { Id = "visee", Name = "Calculateur de tir", Category = TechCategory.Spatial, Level = 2, Row = 4,
                 Description = "Module : attaque +8 par emplacement.", Cost = 30000, Seconds = 80,
                 Requires = new[] { "laser" }, Equipment = new[] { "calculateur_tir" } },
-            new() { Id = "propaux", Name = "Propulseur auxiliaire", Category = TechCategory.Spatial, Level = 3, Row = 4,
-                Description = "Module : vitesse +2.", Cost = 45000, Seconds = 110,
-                Requires = new[] { "propulsion" }, Equipment = new[] { "propulseur_aux" } },
             new() { Id = "nanorep", Name = "Nano-réparateurs", Category = TechCategory.Spatial, Level = 4, Row = 4,
                 Description = "Module : coque +60 par emplacement.", Cost = 80000, Seconds = 160,
                 Requires = new[] { "champs" }, Equipment = new[] { "nano_reparateurs" } },
@@ -365,20 +372,19 @@ namespace GalacticTactics.Core
 
         // ---- Bonus des technologies (lus par les règles qui n'ont pas accès à l'empire) ----
 
-        static readonly Dictionary<int, (float growth, float speed, float production, float armor, float factory)> bonuses = new();
+        static readonly Dictionary<int, (float growth, float production, float armor, float factory)> bonuses = new();
 
         public static void SyncBonuses(GameState s)
         {
             Equipment.Sync(s);
             bonuses.Clear();
             foreach (var e in s.empires)
-                bonuses[e.id] = (Knows(e, "genetique") ? 1.3f : 1f, Knows(e, "propulsion") ? 1.3f : 1f,
+                bonuses[e.id] = (Knows(e, "genetique") ? 1.3f : 1f,
                                  Knows(e, "robotique") ? 1.25f : 1f, Knows(e, "composite") ? 2f : 1f,
                                  Knows(e, "nanofabrication") ? 4f : Knows(e, "automatisation") ? 3f : Knows(e, "chaines") ? 2f : 1f);
         }
 
         public static float GrowthMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.growth : 1f;
-        public static float SpeedMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.speed : 1f;
         public static float ProductionMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.production : 1f;
         public static float ArmorMultiplier(int empireId) => bonuses.TryGetValue(empireId, out var b) ? b.armor : 1f;
         /// <summary>Chantiers spatiaux et usines de blindés : x2, x3 puis x4 avec la recherche urbaine (industrie).</summary>

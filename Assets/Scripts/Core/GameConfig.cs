@@ -69,7 +69,7 @@ namespace GalacticTactics.Core
         public BuildingType RequiredBuilding;
         public bool IsShip;
         public bool IsFighter;     // petit vaisseau (chasseur, super chasseur, intercepteur)
-        public int SpeedClass;     // vitesse 6, 8, 10 ou 12
+        public int SpeedClass;     // vitesse de base : 6 pour tous les vaisseaux, les propulseurs l'augmentent
         public int Attack, Hull;   // puissance de feu et solidité (combats), sans équipement
         public int MissileSlots, ShieldSlots, ModuleSlots; // emplacements d'équipement (voir Equipment)
         public string Icon;        // image UI/vaisseau_<Icon>
@@ -92,13 +92,15 @@ namespace GalacticTactics.Core
         // ---- Rythme de la partie : tous les réglages de vitesse au même endroit ----
         /// <summary>Multiplicateur des prix des bâtiments, unités et équipements (les tableaux plus bas sont les prix de base).</summary>
         public const float CostScale = 2f;
+        /// <summary>Vaisseaux seulement (colon, chasseurs, navires principaux) : en plus de CostScale.</summary>
+        public const float ShipCostScale = 1.5f;
         /// <summary>Durée des recherches (x3 = trois fois plus long) et leur prix.</summary>
         public const float ResearchTimeScale = 3f, ResearchCostScale = 2f;
         /// <summary>Vitesse des vaisseaux sur la carte (0,4 = 2,5 fois plus lents).</summary>
         public const float FleetSpeedScale = 0.4f;
 
         // Production des unités façon Imperium Galactica 2 : une capacité en € par minute (à fabrication 100 %).
-        // Une commande d'unité avance au rythme de l'argent qu'on y dépense : un destroyer de 120 000 € dans un
+        // Une commande d'unité avance au rythme de l'argent qu'on y dépense : un vaisseau de 120 000 € dans un
         // chantier à 5 000 €/min prend 24 min et coûte 5 000 €/min pendant ce temps. Deux chantiers sur la
         // planète : deux fois plus vite, mais deux fois plus de dépense par minute. Sans argent, tout s'arrête.
         /// <summary>Bâtiments : payés en entier à la pose, puis construits en ce temps fixe, tous en même temps.</summary>
@@ -113,7 +115,7 @@ namespace GalacticTactics.Core
         static GameConfig()
         {
             foreach (var b in Buildings.Values) b.Cost = (long)(b.Cost * CostScale);
-            foreach (var u in Units.Values) u.Cost = (long)(u.Cost * CostScale);
+            foreach (var u in Units.Values) u.Cost = (long)(u.Cost * CostScale * (u.IsShip ? ShipCostScale : 1f));
         }
 
         // ---- Radar ----
@@ -344,9 +346,10 @@ namespace GalacticTactics.Core
                 Attack = 18, Hull = 50, MissileSlots = 3, ShieldSlots = 0, ModuleSlots = 1,
             },
             [UnitType.VaisseauColon] = Ship(UnitType.VaisseauColon, "Vaisseau colon", "colon", "Colonise une planète libre",
-                40000, 800, 45, speed: 8, attack: 0, hull: 120, slots: (0, 1, 1)),
+                40000, 800, 45, speed: 6, attack: 0, hull: 120, slots: (0, 1, 1)),
 
-            // Petits vaisseaux : vitesse 6 seuls, mais ils suivent la vitesse des navires principaux de leur flotte.
+            // Tous les vaisseaux vont à la vitesse 6 : seuls les propulseurs (modules) les rendent plus rapides.
+            // Petits vaisseaux : ils suivent la vitesse des navires principaux de leur flotte.
             [UnitType.Chasseur] = Ship(UnitType.Chasseur, "Chasseur", "chasseur", "Petit vaisseau d'escorte, rapide à produire",
                 6000, 150, 12, speed: 6, attack: 4, hull: 20, fighter: true, slots: (1, 0, 1)),
             [UnitType.SuperChasseur] = Ship(UnitType.SuperChasseur, "Super chasseur", "super_chasseur", "Chasseur lourdement armé",
@@ -355,14 +358,15 @@ namespace GalacticTactics.Core
                 9000, 220, 15, speed: 6, attack: 6, hull: 25, fighter: true, slots: (1, 1, 1)),
 
             // Navires principaux : la flotte avance à la vitesse du plus lent d'entre eux.
-            [UnitType.Corvette] = Ship(UnitType.Corvette, "Corvette", "corvette", "Navire principal léger et très rapide",
-                22000, 600, 30, speed: 12, attack: 18, hull: 150, slots: (2, 1, 1)),
-            [UnitType.CorvetteLourde] = Ship(UnitType.CorvetteLourde, "Corvette lourde", "corvette_lourde", "Corvette blindée, plus de canons",
-                38000, 1000, 45, speed: 10, attack: 30, hull: 260, slots: (3, 1, 2)),
-            [UnitType.Destroyer] = Ship(UnitType.Destroyer, "Destroyer", "destroyer", "Navire de ligne, gros dégâts",
-                60000, 1600, 70, speed: 10, attack: 55, hull: 500, slots: (4, 2, 2)),
-            [UnitType.DestroyerLourd] = Ship(UnitType.DestroyerLourd, "Destroyer lourd", "destroyer_lourd", "Cuirassé de ligne, très gros dégâts",
-                95000, 2500, 100, speed: 8, attack: 90, hull: 850, slots: (6, 3, 2)),
+            // Du plus faible au plus fort : destroyer, destroyer lourd, corvette, corvette lourde, vaisseau amiral.
+            [UnitType.Destroyer] = Ship(UnitType.Destroyer, "Destroyer", "destroyer", "Navire principal de base, le plus léger",
+                22000, 600, 30, speed: 6, attack: 18, hull: 150, slots: (2, 1, 1)),
+            [UnitType.DestroyerLourd] = Ship(UnitType.DestroyerLourd, "Destroyer lourd", "destroyer_lourd", "Destroyer blindé, plus de canons",
+                38000, 1000, 45, speed: 6, attack: 30, hull: 260, slots: (3, 1, 2)),
+            [UnitType.Corvette] = Ship(UnitType.Corvette, "Corvette", "corvette", "Navire de ligne, gros dégâts",
+                60000, 1600, 70, speed: 6, attack: 55, hull: 500, slots: (4, 2, 2)),
+            [UnitType.CorvetteLourde] = Ship(UnitType.CorvetteLourde, "Corvette lourde", "corvette_lourde", "Cuirassé de ligne, très gros dégâts",
+                95000, 2500, 100, speed: 6, attack: 90, hull: 850, slots: (6, 3, 2)),
             [UnitType.VaisseauAmiral] = Ship(UnitType.VaisseauAmiral, "Vaisseau amiral", "amiral", "Le plus puissant navire de la flotte",
                 220000, 5000, 180, speed: 6, attack: 200, hull: 2200, slots: (10, 4, 3)),
         };

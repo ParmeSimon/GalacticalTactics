@@ -279,8 +279,8 @@ namespace GalacticTactics.View
             // Zone jaune du joueur : masque du calque bleu des vaisseaux (le bleu passe dessous).
             shipMaskCount = 0;
             foreach (var st in state.stars)
-                if (st.ownerId == state.playerEmpireId && shipMaskCount < MaxRadarCircles)
-                    shipMask[shipMaskCount++] = new Vector4(st.x, st.y, GameConfig.Radar(state, st), 0);
+                if (st.ownerId == state.playerEmpireId && shipMaskCount < MaxRadarCircles && GameConfig.Radar(state, st) > 0f)
+                    shipMask[shipMaskCount++] = new Vector4(st.x, st.y, GameConfig.Radar(state, st), 0); // mêmes cercles que la zone jaune
             shipRadarMat.SetVectorArray("_Mask", shipMask);
             shipRadarMat.SetInt("_MaskCount", shipMaskCount);
 

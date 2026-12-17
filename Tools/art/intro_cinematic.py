@@ -33,6 +33,7 @@ from mathutils import Matrix, Quaternion, Vector, noise as mnoise
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")).replace("\\", "/")
 ART = ROOT + "/Tools/art"
 LOGO = ROOT + "/Assets/Resources/UI/title.png"
+PILOT_BLEND = ROOT + "/Tools/art/assets/mpfb_pilote/pilote_mpfb.blend"  # humain MPFB2/MakeHuman (CC0), voir README
 DEFAULT_OUT = ROOT + "/Build/intro"  # images et .blend de travail (dossier ignoré par git)
 
 FPS = 30
@@ -751,7 +752,7 @@ def setup_scene():
         sc.view_settings.look = "AgX - Punchy"
     except Exception:
         pass
-    sc.view_settings.exposure = 0.0
+    sc.view_settings.exposure = 0.3  # un peu plus lumineux, sans perdre le noir de l'espace
     return sc
 
 
@@ -1891,6 +1892,446 @@ def build_pilot(parent, c, r, f_on=598, f_off=811, f_alarm=None):
     return [o for o in obs if o is not None]
 
 
+# ------------------------------------------------------------------ pilote humain (MPFB2 / MakeHuman, CC0) + verrière
+
+def _ik(rig, bone, target, pole, chain=2, pole_angle=-90.0):
+    c = rig.pose.bones[bone].constraints.new("IK")
+    c.target = target
+    c.pole_target = pole
+    c.pole_angle = math.radians(pole_angle)
+    c.chain_count = chain
+    return c
+
+
+def _target(name, parent, loc):
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_size = 0.03
+    link(e, FX_COLL)
+    e.parent = parent
+    e.matrix_parent_inverse = Matrix.Identity(4)
+    e.location = loc
+    return e
+
+
+def _flightsuit_mat(m):
+    """Combinaison de travail MakeHuman recolorée en combinaison de vol (vert sauge, tissu mat)."""
+    nt = m.node_tree
+    p = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    src = p.inputs["Base Color"].links[0].from_socket if p.inputs["Base Color"].links else None
+    bw = nt.nodes.new("ShaderNodeRGBToBW")
+    if src is not None:
+        nt.links.new(src, bw.inputs[0])
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = 0.0, 0.6
+    mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.3, 0.8
+    nt.links.new(bw.outputs[0], mr.inputs["Value"])
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    mix.inputs[6].default_value = (0.15, 0.17, 0.12, 1)    # vert sauge (A)
+    nt.links.new(mr.outputs[0], mix.inputs[7])
+    nt.links.new(mix.outputs[2], p.inputs["Base Color"])
+    p.inputs["Roughness"].default_value = 0.82
+    try:
+        p.inputs["Sheen Weight"].default_value = 0.25
+    except Exception:
+        pass
+
+
+def _simple_mat(name, color, rough, metal=0.0, coat=0.0, noise_rough=0.0):
+    m, nb, out = new_mat(name)
+    p = nb.n("ShaderNodeBsdfPrincipled")
+    nb.put(p.inputs["Base Color"], color)
+    p.inputs["Metallic"].default_value = metal
+    p.inputs["Coat Weight"].default_value = coat
+    if noise_rough > 0:
+        nz = nb.noise(nb.texco("Object"), scale=60.0, detail=6.0, rough=0.6).outputs["Fac"]
+        nb.nt.links.new(nb.maprange(nz, 0.3, 0.7, rough - noise_rough, rough + noise_rough), p.inputs["Roughness"])
+    else:
+        p.inputs["Roughness"].default_value = rough
+    nb.nt.links.new(p.outputs[0], out.inputs["Surface"])
+    return m
+
+
+def _canopy_glass_mat():
+    """Verre fin : transparent teinté + reflet de Fresnel + voile très léger de poussière / micro-rayures.
+    Rendu « blended » (pas de tramage) : aucun bruit."""
+    m, nb, out = new_mat("M_verriere_verre", blended=True, shadow=False)
+    m.use_backface_culling = False
+    try:
+        m.use_transparency_overlap = True
+    except Exception:
+        pass
+    nt = nb.nt
+    co = nb.texco("Object")
+    dust = nb.noise(co, scale=420.0, detail=4.0, rough=0.6).outputs["Fac"]
+    dust = nb.maprange(dust, 0.66, 0.95, 0.0, 1.0)
+    smear = nb.noise(nb.vmath("MULTIPLY", co, (1.0, 6.0, 1.0)), scale=3.0, detail=3.0, rough=0.5).outputs["Fac"]
+    smear = nb.maprange(smear, 0.5, 0.85, 0.0, 1.0)
+    haze = nb.math("ADD", nb.math("MULTIPLY", dust, 0.5), nb.math("MULTIPLY", smear, 0.25))      # 0..0.75
+    fr = nb.n("ShaderNodeFresnel")
+    fr.inputs["IOR"].default_value = 1.52
+    refl = nb.math("ADD", nb.math("MULTIPLY", fr.outputs[0], 0.85), nb.math("MULTIPLY", haze, 0.02))
+    gl = nb.n("ShaderNodeBsdfGlossy")
+    gl.inputs["Color"].default_value = (0.95, 0.97, 1.0, 1)
+    nt.links.new(nb.maprange(haze, 0.0, 1.0, 0.015, 0.09), gl.inputs["Roughness"])
+    tr = nb.n("ShaderNodeBsdfTransparent")
+    tr.inputs["Color"].default_value = (0.95, 0.975, 0.98, 1)     # légère teinte vert-bleu du verre
+    df = nb.n("ShaderNodeBsdfDiffuse")
+    df.inputs["Color"].default_value = (0.6, 0.62, 0.62, 1)
+    base = nb.mixs(nb.math("MULTIPLY", haze, 0.008), tr.outputs[0], df.outputs[0])
+    sh = nb.mixs(nb.math("MINIMUM", refl, 1.0), base, gl.outputs[0])
+    nt.links.new(sh, out.inputs["Surface"])
+    return m
+
+
+def build_canopy(parent, f_on, f_off, zb=0.555):
+    """Verrière bulle (verre fin + arceaux) aux dimensions d'un vrai pilote ; remplace celle de la bibliothèque."""
+    # (y, demi-largeur, sommet)
+    prof = [(0.50, 0.20, 0.70), (0.72, 0.36, 0.93), (1.00, 0.42, 1.05), (1.30, 0.435, 1.09), (1.52, 0.43, 1.075),
+            (1.66, 0.415, 1.035), (1.80, 0.37, 0.89), (1.95, 0.31, 0.775), (2.10, 0.23, 0.68), (2.26, 0.12, 0.61), (2.36, 0.03, 0.575)]
+    ys = [y for y, _, _ in prof]
+
+    def at(y):
+        for i in range(len(prof) - 1):
+            if prof[i][0] <= y <= prof[i + 1][0]:
+                t = (y - prof[i][0]) / (prof[i + 1][0] - prof[i][0])
+                t = t * t * (3 - 2 * t)
+                return tuple(prof[i][k] * (1 - t) + prof[i + 1][k] * t for k in (1, 2))
+        return prof[-1][1], prof[-1][2]
+
+    ex = 2.6
+
+    def pt(y, th, grow=0.0):
+        hw, top = at(y)
+        c, s_ = math.cos(th), math.sin(th)
+        x = (hw + grow) * math.copysign(abs(c) ** (2 / ex), c)
+        z = zb + (top - zb + grow) * abs(s_) ** (2 / ex)
+        return Vector((x, y, z))
+
+    bm = bmesh.new()
+    NY, NU = 70, 64
+    rows = []
+    for i in range(NY + 1):
+        y = ys[0] + (ys[-1] - ys[0]) * i / NY
+        rows.append([bm.verts.new(pt(y, math.pi * j / NU)) for j in range(NU + 1)])
+    for i in range(NY):
+        for j in range(NU):
+            bm.faces.new((rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]))
+    glass = mesh_obj("P_hero_verriere_verre", bm, _canopy_glass_mat(), smooth=True)
+    glass.parent = parent
+    glass.matrix_parent_inverse = Matrix.Identity(4)
+    no_shadow(glass)
+    # arceaux (montant du pare-brise, arceau arrière) + rails latéraux
+    frame_m = _simple_mat("M_verriere_cadre", (0.035, 0.037, 0.04), 0.42, metal=0.55, noise_rough=0.1)
+    fb = bmesh.new()
+
+    def ring(y, w, t):
+        prev = None
+        for j in range(NU + 1):
+            th = math.pi * j / NU
+            a = pt(y - w / 2, th, t)
+            b = pt(y + w / 2, th, t)
+            ai = pt(y - w / 2, th, -0.004)
+            bi = pt(y + w / 2, th, -0.004)
+            cur = [fb.verts.new(v) for v in (a, b, bi, ai)]
+            if prev is not None:
+                for k in range(4):
+                    fb.faces.new((prev[k], prev[(k + 1) % 4], cur[(k + 1) % 4], cur[k]))
+            prev = cur
+
+    ring(1.66, 0.035, 0.014)
+    ring(0.74, 0.05, 0.014)
+    for sx in (-1, 1):
+        n = 40
+        prev = None
+        for i in range(n + 1):
+            y = ys[0] + 0.05 + (ys[-1] - ys[0] - 0.15) * i / n
+            p0 = pt(y, 0.0 if sx > 0 else math.pi, 0.0)
+            q = [p0 + Vector((sx * 0.012, 0, 0.012)), p0 + Vector((sx * 0.012, 0, -0.03)),
+                 p0 + Vector((-sx * 0.02, 0, -0.03)), p0 + Vector((-sx * 0.02, 0, 0.012))]
+            cur = [fb.verts.new(v) for v in q]
+            if prev is not None:
+                for k in range(4):
+                    fb.faces.new((prev[k], prev[(k + 1) % 4], cur[(k + 1) % 4], cur[k]))
+            prev = cur
+    frame = mesh_obj("P_hero_verriere_cadre", fb, frame_m, smooth=True)
+    frame.parent = parent
+    frame.matrix_parent_inverse = Matrix.Identity(4)
+    for ob in (glass, frame):
+        key_visible(ob, f_on, f_off)
+    return [glass, frame]
+
+
+def _helmet(c, rad, mats):
+    """Casque de pilote dans le repère du rig MPFB (le modèle regarde -Y) : coque mate, visière claire baissée,
+    boîtier de visière, écouteurs, jugulaire, micro. c = centre du crâne, rad = demi-axes (x, y, z) du crâne."""
+    bms = {k: bmesh.new() for k in mats}
+    R = Matrix(((-1, 0, 0), (0, -1, 0), (0, 0, 1)))     # repère local : x = gauche du modèle, y = avant, z = haut
+    rx, ry, rz = rad
+
+    def P(x, y, z):
+        return c + R @ Vector((x * rx, y * ry, z * rz))
+
+    def sph(key, cc, k, keep=None, seg=56):
+        bm = bms[key]
+        before = set(bm.verts)
+        bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=seg // 2, radius=1.0)
+        new = [v for v in bm.verts if v not in before]
+        if keep is not None:
+            bmesh.ops.delete(bm, geom=[v for v in new if not keep(v.co)], context="VERTS")
+            new = [v for v in bm.verts if v not in before and v.is_valid]
+        M = Matrix.Translation(cc) @ R.to_4x4() @ Matrix.Diagonal(Vector((k * rx, k * ry, k * rz))).to_4x4()
+        bmesh.ops.transform(bm, matrix=M, verts=new)
+
+    def cyl(key, a, b, r_, seg=24):
+        d = b - a
+        q = Vector((0, 0, 1)).rotation_difference(d.normalized())
+        bmesh.ops.create_cone(bms[key], cap_ends=True, segments=seg, radius1=r_, radius2=r_, depth=d.length,
+                              matrix=Matrix.Translation((a + b) / 2) @ q.to_matrix().to_4x4())
+
+    face = lambda co: co.y > 0.2 and co.z < 0.16 and abs(co.x) < 0.74
+    shell = lambda co: co.z > -0.78 + 0.25 * max(0.0, co.y) and not face(co)
+    sph("coque", P(0, 0, 0), 1.0, keep=shell)                       # coque extérieure
+    sph("coque", P(0, 0, 0), 0.93, keep=shell)                      # doublure (épaisseur visible au bord)
+    sph("coque", P(0, 0, 0), 1.06, keep=lambda co: co.y > 0.15 and 0.12 < co.z < 0.5 and abs(co.x) < 0.8)   # boîtier de visière
+    sph("visiere", P(0, 0, 0), 1.045, keep=lambda co: co.y > 0.12 and -0.98 < co.z < 0.2 and abs(co.x) < 0.8)
+    for sx in (-1, 1):
+        cyl("coque", P(sx * 0.9, 0.05, -0.35), P(sx * 1.08, 0.05, -0.35), 0.3 * rz)          # écouteurs
+        cyl("metal", P(sx * 1.05, 0.25, 0.12), P(sx * 1.1, 0.25, 0.12), 0.07 * rz)           # pivot de visière
+        cyl("sangle", P(sx * 0.82, 0.18, -0.7), P(sx * 0.42, 0.42, -1.25), 0.035 * rz, seg=10)  # jugulaire
+    cyl("metal", P(0.98, 0.2, -0.5), P(0.5, 0.92, -0.95), 0.018 * rz, seg=10)                   # tige du micro
+    sph("sangle", P(0.42, 0.98, -0.98), 0.075, seg=16)
+    obs = []
+    for k, bm in bms.items():
+        if not bm.verts:
+            bm.free()
+            continue
+        obs.append(mesh_obj("P_hero_pilote_" + k, bm, mats[k], smooth=True))
+    return obs
+
+
+def build_pilot_human(parent, eye, f_on=598, f_off=811, f_alarm=None, look=None):
+    """Pilote humain réaliste : maillage MPFB2 (CC0) avec peau SSS, combinaison de vol, casque à visière claire,
+    harnais ; posé assis, main droite sur le manche, main gauche sur les gaz (IK). eye = milieu des yeux (repère vaisseau)."""
+    with bpy.data.libraries.load(PILOT_BLEND, link=False) as (src, dst):
+        dst.objects = [n for n in src.objects]
+    coll = bpy.data.collections.new("Pilote")
+    bpy.context.scene.collection.children.link(coll)
+    obs = [o for o in dst.objects if o is not None]
+    for o in obs:
+        coll.objects.link(o)
+    rig = next(o for o in obs if o.type == "ARMATURE")
+    eyes = next(o for o in obs if "high-poly" in o.name)
+    body = next(o for o in obs if o.name.endswith(".body"))
+    suit = next((o for o in obs if "worksuit" in o.name), None)
+    rig.name = "P_hero_pilote_rig"
+    bpy.context.view_layer.update()
+    E = sum((eyes.matrix_world @ v.co for v in eyes.data.vertices), Vector()) / len(eyes.data.vertices)
+    Rz = Matrix.Rotation(math.pi, 4, "Z")              # le modèle regarde -Y ; le pilote regarde +Y
+    rig.parent = parent
+    rig.matrix_parent_inverse = Matrix.Identity(4)
+    rig.matrix_basis = Matrix.Translation(Vector(eye) - (Rz @ E)) @ Rz
+    bpy.context.view_layer.update()
+    # repères (repère vaisseau) : avant +Y, droite du pilote +X
+    eye = Vector(eye)
+    pel = eye + Vector((0, -0.02, -0.66))
+    T = {}
+    T["pied_d"] = _target("P_pil_pied_d", parent, pel + Vector((0.16, 0.50, -0.36)))
+    T["pied_g"] = _target("P_pil_pied_g", parent, pel + Vector((-0.16, 0.50, -0.36)))
+    T["genou_d"] = _target("P_pil_genou_d", parent, pel + Vector((0.2, 1.2, 0.3)))
+    T["genou_g"] = _target("P_pil_genou_g", parent, pel + Vector((-0.2, 1.2, 0.3)))
+    T["main_d"] = _target("P_pil_main_d", parent, eye + Vector((0.07, 0.36, -0.45)))     # manche
+    T["main_g"] = _target("P_pil_main_g", parent, eye + Vector((-0.24, 0.30, -0.40)))    # manette des gaz
+    T["coude_d"] = _target("P_pil_coude_d", parent, eye + Vector((0.5, -0.1, -0.7)))
+    T["coude_g"] = _target("P_pil_coude_g", parent, eye + Vector((-0.5, -0.1, -0.7)))
+    # bassin descendu (assis) : on abaisse tout le corps sauf la tête n'est pas possible -> on plie les jambes
+    _ik(rig, "calf_r", T["pied_d"], T["genou_d"], pole_angle=PIL_POLE_LEG)
+    _ik(rig, "calf_l", T["pied_g"], T["genou_g"], pole_angle=PIL_POLE_LEG)
+    _ik(rig, "lowerarm_r", T["main_d"], T["coude_d"], pole_angle=PIL_POLE_ARM)
+    _ik(rig, "lowerarm_l", T["main_g"], T["coude_g"], pole_angle=PIL_POLE_ARM)
+    # doigts refermés sur les poignées
+    for sd in ("l", "r"):
+        for fg in ("index", "middle", "ring", "pinky"):
+            for k, a in ((1, 55), (2, 70), (3, 45)):
+                pb = rig.pose.bones.get("%s_%02d_%s" % (fg, k, sd))
+                if pb:
+                    pb.rotation_mode = "XYZ"
+                    pb.rotation_euler = (math.radians(PIL_FINGER_SIGN * a), 0, 0)
+        tb = rig.pose.bones.get("thumb_02_%s" % sd)
+        if tb:
+            tb.rotation_mode = "XYZ"
+            tb.rotation_euler = (math.radians(PIL_FINGER_SIGN * 25), 0, 0)
+    # pose IK figée en rotations simples (pas de résolution IK à chaque sous-image du flou de mouvement)
+    bpy.context.view_layer.update()
+    posed = {pb.name: pb.matrix.copy() for pb in rig.pose.bones}
+    for pb in rig.pose.bones:
+        for c_ in list(pb.constraints):
+            pb.constraints.remove(c_)
+    def _depth(b):
+        d = 0
+        while b.parent:
+            b, d = b.parent, d + 1
+        return d
+    for pb in sorted(rig.pose.bones, key=lambda b: _depth(b.bone)):
+        if pb.name in ("head", "neck_01"):
+            continue
+        pb.matrix = posed[pb.name]
+        bpy.context.view_layer.update()
+    for e in T.values():
+        bpy.data.objects.remove(e)
+    # tête : regard vers l'ailier abattu puis retour (look = [(frame, lacet°, tangage°)])
+    hb = rig.pose.bones["head"]
+    nb_ = rig.pose.bones["neck_01"]
+    for pb in (hb, nb_):
+        pb.rotation_mode = "XYZ"
+    if look:
+        for f, yaw, pitch in look:
+            for pb, k in ((hb, 0.6), (nb_, 0.4)):
+                pb.rotation_euler = (math.radians(pitch * k), math.radians(yaw * k), 0)
+                pb.keyframe_insert("rotation_euler", frame=f)
+    # matériaux
+    if suit is not None:
+        _flightsuit_mat(suit.active_material)
+    for o in obs:
+        if o.type == "MESH":
+            o.visible_shadow = True
+            sub = o.modifiers.new("Subdiv", "SUBSURF")
+            sub.levels = 0
+            sub.render_levels = 1 if o in (body, suit) else 0
+    # casque (suit la tête) : construit dans le repère du rig au repos puis parenté à l'os « head »
+    bpy.context.view_layer.update()
+    # crâne mesuré sur le maillage au repos (groupe « body », au-dessus des yeux)
+    dg = bpy.context.evaluated_depsgraph_get()
+    be = body.evaluated_get(dg)
+    bme = be.to_mesh()
+    Mb = body.matrix_world.inverted() @ be.matrix_world   # identité ; maillage évalué (cibles + masque)
+    Rinv = rig.matrix_world.inverted() @ body.matrix_world
+    sk = [Rinv @ v.co for v in bme.vertices]
+    be.to_mesh_clear()
+    sk = [v for v in sk if v.z > E.z + 0.015 and abs(v.y - E.y) < 0.2]
+    x0, x1 = min(v.x for v in sk), max(v.x for v in sk)
+    y0, y1 = min(v.y for v in sk), max(v.y for v in sk)
+    z1 = max(v.z for v in sk)
+    hc_rig = Vector(((x0 + x1) / 2, (y0 + y1) / 2 + 0.004, E.z + 0.02))
+    hrad = Vector(((x1 - x0) / 2 + 0.03, (y1 - y0) / 2 + 0.03, z1 - hc_rig.z + 0.03))
+    print("[intro] crâne du pilote : centre %s demi-axes %s" % (tuple(round(x, 3) for x in hc_rig), tuple(round(x, 3) for x in hrad)))
+    mats = {
+        "coque": _simple_mat("M_pil_casque", (0.19, 0.2, 0.18), 0.5, metal=0.0, coat=0.35, noise_rough=0.12),
+        "visiere": None,
+        "metal": _simple_mat("M_pil_metal", (0.55, 0.55, 0.57), 0.3, metal=1.0),
+        "sangle": _simple_mat("M_pil_sangle", (0.03, 0.03, 0.032), 0.65),
+    }
+    vm, vnb, vout = new_mat("M_pil_visiere", blended=True, shadow=False)
+    vm.use_backface_culling = False
+    fr = vnb.n("ShaderNodeFresnel")
+    fr.inputs["IOR"].default_value = 1.55
+    vg = vnb.n("ShaderNodeBsdfGlossy")
+    vg.inputs["Roughness"].default_value = 0.03
+    vt = vnb.n("ShaderNodeBsdfTransparent")
+    vt.inputs["Color"].default_value = (0.86, 0.85, 0.82, 1)     # visière à peine fumée
+    vnb.nt.links.new(vnb.mixs(vnb.math("MULTIPLY", fr.outputs[0], 0.8), vt.outputs[0], vg.outputs[0]), vout.inputs["Surface"])
+    mats["visiere"] = vm
+    hobs = _helmet(hc_rig, hrad, mats)
+    for ho in hobs:
+        coll.objects.link(ho) if ho.name not in coll.objects else None
+        ho.parent = rig
+        ho.parent_type = "BONE"
+        ho.parent_bone = "head"
+        # placement : le maillage est dans le repère du rig ; on compense la matrice de l'os au repos
+        bm_ = rig.data.bones["head"].matrix_local
+        ho.matrix_parent_inverse = (bm_ @ Matrix.Translation((0, rig.data.bones["head"].length, 0))).inverted()
+    # harnais : sangles d'épaules plaquées sur la combinaison (shrinkwrap) + boucle centrale
+    sobs = []
+    if suit is not None:
+        top = E.z - 0.2
+        strap_m = _simple_mat("M_pil_harnais", (0.035, 0.036, 0.034), 0.7, noise_rough=0.1)
+        buckle_m = _simple_mat("M_pil_boucle", (0.5, 0.5, 0.52), 0.32, metal=1.0)
+        for sx in (-1, 1):
+            pts = [Vector((sx * 0.085, 0.11, top - 0.06)), Vector((sx * 0.085, 0.03, top + 0.012)),
+                   Vector((sx * 0.08, -0.06, top - 0.03)), Vector((sx * 0.065, -0.12, top - 0.13)),
+                   Vector((sx * 0.035, -0.14, top - 0.25)), Vector((sx * 0.012, -0.14, top - 0.34))]
+            bm = bmesh.new()
+            prev = None
+            n = 40
+            for i in range(n + 1):
+                t = i / n * (len(pts) - 1)
+                k = min(int(t), len(pts) - 2)
+                u = t - k
+                pp = pts[k].lerp(pts[k + 1], u)
+                d = (pts[k + 1] - pts[k]).normalized()
+                w = d.cross(Vector((0, -1, 0)) if abs(d.y) < 0.7 else Vector((0, 0, 1))).normalized() * 0.019
+                cur = (bm.verts.new(pp - w), bm.verts.new(pp + w))
+                if prev:
+                    bm.faces.new((prev[0], prev[1], cur[1], cur[0]))
+                prev = cur
+            so = mesh_obj("P_hero_pilote_harnais_%d" % (sx > 0), bm, strap_m, smooth=True)
+            so.parent = rig
+            so.matrix_parent_inverse = Matrix.Identity(4)
+            sw = so.modifiers.new("Plaque", "SHRINKWRAP")
+            sw.target = suit
+            sw.wrap_method = "NEAREST_SURFACEPOINT"
+            sw.wrap_mode = "OUTSIDE_SURFACE"
+            sw.offset = 0.006
+            sl = so.modifiers.new("Epaisseur", "SOLIDIFY")
+            sl.thickness = 0.004
+            sobs.append(so)
+        # anneau de col (fixation du casque / combinaison pressurisée), cache l'encolure du vêtement
+        ring_m = _simple_mat("M_pil_col", (0.045, 0.048, 0.04), 0.75, noise_rough=0.08)   # col rembourré
+        bm = bmesh.new()
+        neck = rig.data.bones["neck_01"].head_local
+        bmesh.ops.create_cone(bm, cap_ends=False, segments=48, radius1=0.098, radius2=0.074, depth=0.07,
+                              matrix=Matrix.Translation((neck.x, neck.y - 0.014, neck.z - 0.012)) @ Matrix.Rotation(math.radians(-12), 4, "X"))
+        ro = mesh_obj("P_hero_pilote_col", bm, ring_m, smooth=True)
+        ro.parent = rig
+        ro.matrix_parent_inverse = Matrix.Identity(4)
+        sl = ro.modifiers.new("Epaisseur", "SOLIDIFY")
+        sl.thickness = 0.012
+        sobs.append(ro)
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Translation((0, -0.15, top - 0.35)) @ Matrix.Diagonal((0.07, 0.02, 0.07, 1)))
+        bo = mesh_obj("P_hero_pilote_boucle", bm, buckle_m)
+        bo.parent = rig
+        bo.matrix_parent_inverse = Matrix.Identity(4)
+        sw = bo.modifiers.new("Plaque", "SHRINKWRAP")
+        sw.target = suit
+        sw.wrap_method = "NEAREST_SURFACEPOINT"
+        sw.wrap_mode = "OUTSIDE_SURFACE"
+        sw.offset = 0.012
+        sobs.append(bo)
+    # yeux : rendu tramé (le mode « blended » se trie mal derrière la visière et la verrière, eux aussi transparents)
+    for o in obs:
+        if "high-poly" in o.name and o.active_material:
+            o.active_material.surface_render_method = "DITHERED"
+    for o in obs + hobs + sobs:
+        key_visible(o, f_on, f_off)
+    return obs + hobs + sobs, rig
+
+
+def pilot_lights(parent, c, r, f_on, f_off, f_alarm=None):
+    out = [point_light("L_pilote_tableau", (0.4, 0.75, 1.0), [(f_on, r * r * 300), (f_off, r * r * 300)],
+                       radius=r * 1.2, parent=parent, loc=c + Vector((0, 3.0 * r, -0.8 * r)))]
+    if f_alarm is not None:
+        pairs = [(f_on, 0.0), (f_alarm, 0.0)]
+        f = f_alarm + 2
+        while f < f_off - 6:
+            pairs += [(f, r * r * 900), (f + 5, r * r * 250)]
+            f += 12
+        pairs.append((f_off, 0.0))
+        out.append(point_light("L_pilote_alarme", (1.0, 0.1, 0.06), pairs, radius=r * 0.8, parent=parent,
+                               loc=c + Vector((0.3 * r, 2.2 * r, 1.2 * r))))
+    for o in out:
+        o.data.specular_factor = 0.0   # pas de disque de reflet dans la verrière / la visière
+    return out
+
+
+PIL_POLE_LEG = 90.0
+PIL_POLE_ARM = -90.0
+PIL_FINGER_SIGN = 1.0
+PIL_HEAD_R = 0.118
+
+
 def build_logo(center, width):
     img = bpy.data.images.load(LOGO, check_existing=True)
     W, H = img.size
@@ -1963,7 +2404,7 @@ def build_logo(center, width):
     band = nb.math("EXPONENT", nb.math("MULTIPLY", nb.math("POWER", nb.math("DIVIDE", nb.math(
         "SUBTRACT", nb.math("ADD", uvs[0], nb.math("MULTIPLY", uvs[1], 0.35)), sweep), 0.045), 2.0), -1.0))
     e = nb.math("ADD", glow, nb.math("MULTIPLY", band, 2.2))
-    e = nb.math("ADD", e, nb.math("MULTIPLY", fl, 6.0))
+    e = nb.math("ADD", e, nb.math("MULTIPLY", fl, 2.5))
     em = nb.emission(tex.outputs["Color"], e)
     sh = nb.mixs(tex.outputs["Alpha"], nb.transparent(), em)
     nb.nt.links.new(sh, outn.inputs["Surface"])
@@ -2001,7 +2442,7 @@ def build_logo(center, width):
 CAMS = []
 
 
-def make_cam(name, f0, f1, pose_fn, lens=35.0, shake=1.0, clip=(1.0, 200000.0), dof=None, lens_fn=None, seed=0):
+def make_cam(name, f0, f1, pose_fn, lens=35.0, shake=1.0, clip=(1.0, 200000.0), dof=None, lens_fn=None, seed=0, follow=None):
     cd = bpy.data.cameras.new(name)
     cd.lens = lens
     cd.sensor_width = 36.0
@@ -2030,6 +2471,19 @@ def make_cam(name, f0, f1, pose_fn, lens=35.0, shake=1.0, clip=(1.0, 200000.0), 
         q = q @ Quaternion((1, 0, 0), math.radians(rx)) @ Quaternion((0, 1, 0), math.radians(rz)) @ Quaternion((0, 0, 1), math.radians(ry))
         return loc, q
 
+    if follow is not None:
+        # caméra embarquée : enfant de l'objet suivi, clés en coordonnées locales. Sinon, à ~300 m/s, les
+        # interpolations de Bézier indépendantes (caméra / vaisseau) divergent de quelques cm entre deux images
+        # et le flou de mouvement étale le cockpit au début et à la fin du plan.
+        fol_ob, fol_mat = follow
+        ob.parent = fol_ob
+        ob.matrix_parent_inverse = Matrix.Identity(4)
+        world_fn = shaken
+
+        def shaken(f, world_fn=world_fn):
+            loc, q = world_fn(f)
+            Ml = fol_mat(f).inverted() @ Matrix.LocRotScale(loc, q, None)
+            return Ml.to_translation(), Ml.to_quaternion()
     CAMS.append((name, f0, f1, ob, shaken, lens_fn))
     return ob
 
@@ -2053,6 +2507,59 @@ def cam_for(f):
 
 
 # ------------------------------------------------------------------ la scène complète
+
+_ZPRIO = {"coque": 0, "sombre": 1, "meca": 1, "blindage": 2, "accent": 3, "marquage": 4}
+
+
+def fix_coplanar_hulls(rel=0.00012):
+    """Les coques de la bibliothèque sont des blocs (îlots) qui se chevauchent avec des faces exactement coplanaires
+    (plaque de blindage blanche + bande d'accent bleue + acier). En EEVEE ces faces se battent dans le tampon de
+    profondeur ; le jitter d'anticrénelage moyenne le résultat en taches translucides aux bords en diagonale / en
+    escalier (« texture qui bugue »). Correctif : chaque îlot est gonflé d'une fraction de millimètre à quelques
+    dizaines de centimètres selon la couche (acier < blindage < accent < marquage), invisible à l'échelle du vaisseau."""
+    seen, n_isl = set(), 0
+    for ob in bpy.data.objects:
+        if ob.type != "MESH" or not ob.name.startswith(("P_", "E_")) or not ob.name.endswith(("_coque", "_details")):
+            continue
+        me = ob.data
+        if me in seen or me.users == 0:
+            continue
+        seen.add(me)
+        names = [(s.material.name.rsplit("_", 1)[-1] if s.material else "") for s in ob.material_slots]
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.normal_update()
+        dim = max(ob.dimensions) / max(max(ob.scale), 1e-6)
+        eps = rel * max(dim, 1.0)
+        done = set()
+        for f0 in bm.faces:
+            if f0.index in done:
+                continue
+            isl, st = [f0], [f0]
+            done.add(f0.index)
+            while st:
+                x = st.pop()
+                for e in x.edges:
+                    for y in e.link_faces:
+                        if y.index not in done:
+                            done.add(y.index)
+                            isl.append(y)
+                            st.append(y)
+            mi = f0.material_index
+            prio = _ZPRIO.get(names[mi] if mi < len(names) else "", 1)
+            if ob.name.endswith("_details"):
+                prio += 0.5
+            d = eps * (prio + 1 + 0.18 * (n_isl % 5))  # même couche : léger décalage (< 1 couche) pour départager aussi
+            verts = {v for fc in isl for v in fc.verts}
+            moves = [(v, v.normal * d * min(v.calc_shell_factor(), 2.0)) for v in verts]
+            for v, dv in moves:
+                v.co += dv
+            n_isl += 1
+        bm.to_mesh(me)
+        bm.free()
+        me.update()
+    print("[intro] faces coplanaires des coques séparées : %d maillages, %d îlots" % (len(seen), n_isl))
+
 
 def build():
     global FX_COLL
@@ -2132,9 +2639,10 @@ def build():
 
     # formation de passage (plan 1) puis combat
     form = {
-        "P_f1": ((-28, -640, -150), (-20, -180, -125), (-10, 260, -90)),
-        "P_f2": ((10, -700, -165), (18, -240, -140), (30, 200, -100)),
-        "P_f3": ((48, -660, -150), (58, -200, -118), (70, 240, -80)),
+        # devant la caméra dès la première image, puis filent vers la planète
+        "P_f1": ((-40, -520, -142), (-24, -120, -128), (-10, 300, -95)),
+        "P_f2": ((-8, -560, -150), (14, -170, -138), (30, 250, -100)),
+        "P_f3": ((26, -535, -140), (52, -140, -122), (70, 280, -84)),
     }
     lead_E1 = Path(wander(101, 240, 700) , bank=1.0)
     lead_P3 = Path(wander(102, 200, 700), bank=1.0)
@@ -2223,9 +2731,20 @@ def build():
         pilot_r = 0.3 * wx
         pilot_c = eye + Vector((0, -0.35 * pilot_r, -0.15 * pilot_r))
         print("[intro] pilote : oeil %s, demi-largeur verrière %.3f, rayon casque %.3f" % (tuple(round(x, 3) for x in eye), wx, pilot_r))
-        for ob in build_pilot(hero.root, pilot_c, pilot_r, f_alarm=F_KILL):
-            key_visible(ob, 598, 811)
-    if canopy is not None:
+        if os.path.exists(PILOT_BLEND):
+            # humain réaliste (MPFB2, CC0) ; regard vers l'ailier gauche quand il explose, puis retour
+            look = [(631, 0, 0), (668, 0, 0), (674, 12, 0), (682, 38, 4), (700, 34, 2), (716, 8, 0), (730, 0, 0)]
+            build_pilot_human(hero.root, eye, f_on=598, f_off=811, f_alarm=F_KILL, look=look)
+            pilot_lights(hero.root, pilot_c, pilot_r, 598, 811, F_KILL)
+            build_canopy(hero.root, 598, 811)
+            if canopy is not None:
+                # verrière de la bibliothèque trop basse pour un humain (la tête la traverse) : remplacée
+                for cl in list(canopy.users_collection):
+                    cl.objects.unlink(canopy)
+        else:
+            for ob in build_pilot(hero.root, pilot_c, pilot_r, f_alarm=F_KILL):
+                key_visible(ob, 598, 811)
+    if canopy is not None and not os.path.exists(PILOT_BLEND):
         # verrière masquée pendant le plan face au pilote (vue de l'intérieur, elle ne donne que du bruit)
         set_keys(canopy, "hide_render", [F_START - 10, 598, 631, 731, 811], [1.0, 0.0, 1.0, 0.0, 1.0], "CONSTANT")
 
@@ -2427,7 +2946,7 @@ def build():
         dur = max(2.0, min(F_KILL, fh + 7) - fh)
         bolt(p0, hit, fh, (hit - p0).length / dur * FPS, COL_E, 0.35, 12.0)
     hull_hit(wing_g, F_KILL - 4, Vector((0, -wing_g.L * 0.3, 0)), br)
-    explosion(wing_g.pos(F_KILL), F_KILL, wing_g.L * 1.8, br, big=True, debris_n=20, shake=1.0)
+    explosion(wing_g.pos(F_KILL), F_KILL, wing_g.L * 0.85, br, big=True, debris_n=20, shake=1.0)
     # quelques tirs qui frôlent le cockpit juste après
     for k in range(4):
         fh = F_KILL + 8 + k * 9
@@ -2438,12 +2957,12 @@ def build():
         bolt(P - d * 600, P + d * 500, fh - 600 / 1400.0 * FPS, 1400.0, COL_E, 0.5, 18.0)
 
     # ---------------- logo : lueur, balayage, flash du passage
-    key_prop(logo, "glow", [(700, 1.2), (F_CROSS - 30, 1.4), (F_CROSS, 2.0), (811, 1.15), (900, 1.3)])
+    key_prop(logo, "glow", [(700, 1.2), (F_CROSS - 30, 1.4), (F_CROSS, 2.0), (811, 1.45), (900, 1.6)])
     key_prop(logo, "flash", [(F_CROSS - 8, 0.0), (F_CROSS - 1, 1.0), (F_CROSS + 2, 0.6), (F_CROSS + 10, 0.0)])
     key_prop(logo, "sweep", [(F_CROSS - 40, -0.6), (F_CROSS, 1.6), (850, -0.6), (880, 1.6)])
-    key_prop(veil, "flash", [(F_CROSS - 10, 0.0), (F_CROSS - 1, 1.0), (F_CROSS + 6, 0.0)])
+    key_prop(veil, "flash", [(F_CROSS - 10, 0.0), (F_CROSS + 10, 0.0)])  # voile éteint (lisait comme de la fumée)
     if halo is not None:
-        key_prop(halo, "halo", [(700, 0.2), (F_CROSS, 0.5), (811, 0.08), (900, 0.12)])
+        key_prop(halo, "halo", [(700, 0.15), (F_CROSS, 0.3), (811, 0.03), (900, 0.045)])
     point_light("L_logo_flash", (0.8, 0.9, 1.0), [(F_CROSS - 6, 0.0), (F_CROSS, 3e5), (F_CROSS + 8, 0.0)], radius=20, loc=LOGO_C)
 
     # ---------------- caméras
@@ -2453,10 +2972,13 @@ def build():
     # Plan 1 : sous l'amiral, la caméra recule pendant que le vaisseau passe au-dessus et s'éloigne
     zb = amiral.bb_min.z
     def s1(f):
+        # dès l'image 1 : la coque de l'amiral au-dessus, la patrouille juste devant ; la caméra recule sous le ventre
         u = (f - 1) / 119.0
-        ry = 300 - 700 * (u * 0.8 + 0.2 * u * u)
-        p = rel(amiral, (70 - 30 * u, ry, zb - 95 + 20 * u), f)
-        tgt = rel(amiral, (-20, ry + 420, zb + 10 - 40 * u), f)
+        y0 = amiral.bb_max.y * 0.05
+        y1 = amiral.bb_min.y * 1.3
+        ry = y0 + (y1 - y0) * (u * 0.75 + 0.25 * u * u)
+        p = rel(amiral, (75 - 30 * u, ry, zb - 70 + 10 * u), f)
+        tgt = rel(amiral, (-25, ry + 400, zb + 75 - 95 * u), f)
         return p, cam_quat(p, tgt, roll=math.radians(-7 + 5 * u))
     make_cam("S1", 1, 120, s1, lens=22.0, shake=0.5, seed=1)
 
@@ -2466,7 +2988,7 @@ def build():
         p = rel(p_dl, (-160 + 20 * u, -320 + 40 * u, 75), f)
         tgt = Vector((30, 1750, 80))
         return p, cam_quat(p, tgt, roll=math.radians(3))
-    make_cam("S2a", 121, 200, s2a, lens=32.0, shake=0.6, seed=2)
+    make_cam("S2a", 121, 200, s2a, lens=32.0, shake=0.6, clip=(4.0, 200000.0), seed=2)
 
     # Plan 2b : contre-plongée sur E_dl
     def s2b(f):
@@ -2518,7 +3040,7 @@ def build():
         p = rel(amiral, (amiral.bb_max.x + 22, amiral.bb_min.y * 0.35 + 40 * u, amiral.centre().z - 6), f)
         tgt = rel(amiral, (amiral.bb_max.x + 90, amiral.bb_max.y + 700, amiral.centre().z + 25), f)
         return p, cam_quat(p, tgt, roll=math.radians(8))
-    make_cam("S3e", 551, 630, s3e, lens=20.0, shake=1.0, seed=8)
+    make_cam("S3e", 551, 630, s3e, lens=20.0, shake=1.0, clip=(4.0, 200000.0), seed=8)
 
     # Plan 4a : caméra du tableau de bord tournée vers le pilote ; les ailiers volent derrière lui,
     # le poursuivant tire et l'ailier gauche explose dans la verrière arrière.
@@ -2530,7 +3052,7 @@ def build():
         tgt = M @ (pc + Vector((-2.6 * pr, -10.0 * pr, 1.2 * pr)))  # pilote un peu à gauche : l'explosion de l'ailier se voit à droite
         up = M.to_quaternion() @ Vector((0, 0, 1))
         return p, cam_quat(p, tgt, up=up)
-    make_cam("S4a", 631, 730, s4a, lens=16.0, shake=0.45, clip=(0.05, 200000.0), seed=9)
+    make_cam("S4a", 631, 730, s4a, lens=16.0, shake=0.45, clip=(0.05, 200000.0), seed=9, follow=(hero.root, hero.matrix))
 
     # Plan 4b : de l'extérieur, la caméra se laisse distancer ; les deux chasseurs filent vers le logo et le traversent
     dir_logo = LOGO_C - hero.pos(731)
@@ -2547,12 +3069,13 @@ def build():
 
     # Plan 5 : le logo
     def s5(f):
-        u = (f - 811) / 89.0
-        dist = 400 - 55 * ease_out(u * 1.1)
+        # poussée lente puis quasi immobile sur la dernière seconde et demie (transition vers le menu)
+        dist = 400 - 50 * ease_out((f - 811) / 50.0) - 2.0 * max(0.0, f - 861) / 39.0
         p = LOGO_C + Vector((0, -dist, 4))
         return p, cam_quat(p, LOGO_C + Vector((0, 0, 2)))
-    make_cam("S5", 811, 900, s5, lens=50.0, shake=0.15, seed=11)
+    make_cam("S5", 811, 900, s5, lens=50.0, shake=0.03, seed=11)
 
+    fix_coplanar_hulls()
     bake_cams(sc)
     setup_compositor(sc)
     print("[intro] scène construite en %.1f s ; objets : %d ; vaisseaux : %s" % (
@@ -2568,8 +3091,13 @@ def render_frames(sc, frames, folder):
         t = time.time()
         if "--skip" in argv and os.path.exists(os.path.join(folder, "f%04d.png" % f)):
             continue
+        cam = cam_for(f)
+        # le flou de mouvement évalue des sous-images : sans cela, les marqueurs de caméra basculent vers le plan
+        # voisin aux bords d'un plan (première / dernière image floues comme un fouetté)
+        for mk in sc.timeline_markers:
+            mk.camera = cam
         sc.frame_set(f)
-        sc.camera = cam_for(f)
+        sc.camera = cam
         sc.render.filepath = os.path.join(folder, "f%04d.png" % f)
         bpy.ops.render.render(write_still=True)
         print("[intro] image %d rendue en %.1f s" % (f, time.time() - t), flush=True)

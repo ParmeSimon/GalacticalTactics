@@ -382,6 +382,10 @@ def symbol_mask(kind, w):
     d = ImageDraw.Draw(im)
     c = w / 2
     u = w / 256  # unité : 1 px dans un emblème de 256
+    if kind == "euro":
+        font = ImageFont.truetype(os.path.join(FONTS, "Rajdhani-Bold.ttf"), int(190 * u))
+        d.text((c, c + 6 * u), "€", font=font, fill=255, anchor="mm")
+        return from_img(im)
     if kind == "sun":
         d.ellipse([c - 30 * u, c - 30 * u, c + 30 * u, c + 30 * u], fill=255)
         for i in range(12):
@@ -596,4 +600,6 @@ if __name__ == "__main__":
     for icon, kind in (("production", "hammer"), ("info", "info"), ("goto", "target")):
         emblem("icon_" + icon, kind, cyan, S=160, metal_tint=steel)
         emblem("icon_" + icon + "_hover", kind, C(0.75, 0.92, 1.0), S=160, metal_tint=steel * 1.3)
+    # Pièce de la trésorerie (barre du haut).
+    emblem("icon_credits", "euro", gold, S=128, metal_tint=gold_metal)
     print("Terminé.")

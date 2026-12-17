@@ -13,6 +13,7 @@ import random
 import sys
 
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_kit as K  # noqa: E402
@@ -116,13 +117,35 @@ def bake_building(name, n):
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.002, correct_aspect=True)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # Fenêtres, appuis et bandeaux : des milliers de petites faces de couleur unie. On réduit leur place
+    # dans la texture (chaque face rétrécie autour de son centre) pour donner la résolution aux murs.
+    small = {i for i, s in enumerate(ob.material_slots)
+             if s.material and s.material.name.split(".")[0] in ("vitre", "vitre_eclairee", "appui", "bandeau", "cadre_fenetre", "vitrine")}
+    if small:
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        uv = bm.loops.layers.uv.active
+        for f in bm.faces:
+            if f.material_index not in small:
+                continue
+            c = Vector((0.0, 0.0))
+            for l in f.loops:
+                c += l[uv].uv
+            c /= len(f.loops)
+            for l in f.loops:
+                l[uv].uv = c + (l[uv].uv - c) * 0.12
+        bm.to_mesh(ob.data)
+        bm.free()
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
     try:
-        bpy.ops.uv.pack_islands(rotate=True, margin=0.002)
+        bpy.ops.uv.pack_islands(rotate=True, margin=0.001)
     except Exception:
         pass
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    size = 2048 if n >= 2 else 1024
+    size = 2048
     sc.cycles.samples = 64
     sc.render.bake.margin = 6
     mats = [s.material for s in ob.material_slots if s.material]
@@ -196,10 +219,24 @@ def export_buildings():
         K.reset_scene(16)
         R.common()
         k = K.Kit(n)
+        R.EMITTERS.clear()
         fn(k, random.Random(name))
         k.build()
         bake_building(full, n)
+        add_emitters()
         export_fbx(full)
+
+
+def add_emitters():
+    """Repères de fumée : minuscules objets séparés (non cuits) nommés fumee_* ou vapeur_*.
+    Le jeu les cache et place à leur centre un panache de particules."""
+    for i, (kind, p) in enumerate(R.EMITTERS):
+        me = bpy.data.meshes.new(f"{kind}_{i}")
+        d = 0.01
+        me.from_pydata([(-d, -d, 0), (d, -d, 0), (0, d, 0), (0, 0, d)], [], [(0, 1, 2), (0, 1, 3), (1, 2, 3), (2, 0, 3)])
+        ob = bpy.data.objects.new(f"{kind}_{i}", me)
+        ob.location = p
+        bpy.context.scene.collection.objects.link(ob)
 
 
 def export_decor():

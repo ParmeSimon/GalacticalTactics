@@ -24,6 +24,7 @@ namespace GalacticTactics.Core
 
         public static void Save(GameState s)
         {
+            if (s == null || string.IsNullOrEmpty(s.gameId)) return; // état vide : rien à sauvegarder
             Directory.CreateDirectory(Dir);
             s.lastSavedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
             string path = Path.Combine(Dir, $"game_{s.gameId}.json");
@@ -51,6 +52,7 @@ namespace GalacticTactics.Core
                 {
                     var s = Load(path);
                     if (s.version != GameState.CurrentVersion) continue; // anciennes parties au tour par tour
+                    if (string.IsNullOrEmpty(s.gameId) || s.Player == null) continue; // sauvegarde vide
                     var player = s.Player;
                     result.Add(new SaveInfo
                     {

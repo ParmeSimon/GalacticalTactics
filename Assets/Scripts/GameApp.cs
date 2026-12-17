@@ -19,13 +19,17 @@ namespace GalacticTactics
         Camera cam;
         CameraController camCtrl;
         BackgroundView background;
+        HubDecor hubDecor;
         RectTransform uiRoot;
         GameObject currentScreen;
 
         GalaxyView galaxy;
         GameHUD hud;
-        GameState state;
-        Visibility visibility;
+        // NonSerialized : sinon, quand Unity recompile en cours de jeu dans l'éditeur, il recrée ces champs
+        // en objets vides ; le hub croyait alors une partie en cours, la simulait (erreur du radar à chaque image)
+        // et l'enregistrait dans une sauvegarde vide « game_.json ».
+        [System.NonSerialized] GameState state;
+        [System.NonSerialized] Visibility visibility;
 
         /// <summary>Vitesse de la simulation : 0 = pause, 1, 2 ou 4.</summary>
         public float Speed { get; set; } = 1f;
@@ -58,6 +62,7 @@ namespace GalacticTactics
             background = new GameObject("Background").AddComponent<BackgroundView>();
             DontDestroyOnLoad(background.gameObject);
             background.Init(cam);
+            hubDecor = HubDecor.Create(cam);
 
             uiRoot = UIKit.CreateCanvas();
             DontDestroyOnLoad(uiRoot.root.gameObject);
@@ -109,6 +114,7 @@ namespace GalacticTactics
         {
             if (currentScreen != null) Destroy(currentScreen);
             currentScreen = screen;
+            hubDecor.gameObject.SetActive(false); // planète et vaisseaux : seulement sur l'accueil (voir ShowHub)
         }
 
         public void ShowHub()
@@ -116,6 +122,7 @@ namespace GalacticTactics
             ExitGame();
             SetupHubBackground();
             SwitchScreen(MenuScreens.Hub(uiRoot, this));
+            hubDecor.gameObject.SetActive(true);
         }
 
         public void ShowNewGame() => SwitchScreen(NewGameScreen.Create(uiRoot, this));
