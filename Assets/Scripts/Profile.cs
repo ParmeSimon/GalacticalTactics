@@ -34,6 +34,9 @@ namespace GalacticTactics
             Changed?.Invoke();
         }
 
+        /// <summary>Enregistre sans prévenir les écrans (pendant qu'ils se construisent).</summary>
+        public static void SaveQuiet() => File.WriteAllText(FilePath, JsonUtility.ToJson(Data));
+
         public static CosmeticDef Equipped(CosmeticCategory c) => Data.Equipped(c);
 
         /// <summary>
@@ -47,12 +50,32 @@ namespace GalacticTactics
             int spent = 0;
             foreach (var id in d.races) spent += RaceCatalog.Get(id)?.Price ?? 0;
             foreach (var id in d.owned) spent += Cosmetics.Get(id)?.Price ?? 0;
+            if (d.season != null && d.season.premium) spent += Seasons.PremiumPrice;
             d.races.Clear();
             d.owned.Clear();
             d.equipped.Clear();
+            d.season = new SeasonProgress(); // le pass repart de zéro (premium rendu avec les autres achats)
             d.crystals = refund ? d.crystals + spent : 0;
             Save();
             return spent;
+        }
+
+        /// <summary>Outil de test : le pack de bienvenue, le premier achat doublé et les récompenses du jour redeviennent disponibles.</summary>
+        public static void ResetOffers()
+        {
+            var d = Data;
+            d.welcomeBought = false;
+            d.welcomeSeen = null;
+            d.firstPackDone = false;
+            d.daily = new DailyProgress();
+            Save();
+        }
+
+        /// <summary>Outil de test : ajoute de l'expérience de saison.</summary>
+        public static void AddSeasonXp(int xp)
+        {
+            Data.AddSeasonXp(xp, DateTime.UtcNow);
+            Save();
         }
 
         /// <summary>Outil de test : ajoute des Cristaux.</summary>

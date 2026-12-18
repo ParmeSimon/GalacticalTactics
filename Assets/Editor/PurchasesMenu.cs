@@ -36,6 +36,30 @@ namespace GalacticTactics.EditorTools
             Debug.Log($"+5000 Cristaux, solde {Profile.Data.crystals}.");
         }
 
+        [MenuItem(Root + "Pass de saison : +5 paliers d'expérience")]
+        static void AddSeasonXp()
+        {
+            Profile.AddSeasonXp(5 * GalacticTactics.Core.Seasons.TierXp);
+            var s = Profile.Data.season;
+            Debug.Log($"Pass de saison : palier {GalacticTactics.Core.Seasons.Level(s.xp)} ({s.xp} XP).");
+        }
+
+        [MenuItem(Root + "Offres : remettre à zéro (bienvenue, 1er achat x2, quotidien)")]
+        static void ResetOffers()
+        {
+            Profile.ResetOffers();
+            Debug.Log("Pack de bienvenue, premier achat doublé et récompenses du jour de nouveau disponibles.");
+        }
+
+        [MenuItem(Root + "Missions du jour : tout accomplir")]
+        static void CompleteMissions()
+        {
+            var now = System.DateTime.UtcNow;
+            foreach (var m in GalacticTactics.Core.ShopOffers.Missions(now)) Profile.Data.Progress(m.Kind, m.Target, now);
+            Profile.Save();
+            Debug.Log("Missions du jour accomplies : récompenses à récupérer dans la boutique.");
+        }
+
         [MenuItem(Root + "Ouvrir le dossier du profil")]
         static void Reveal() => EditorUtility.RevealInFinder(Application.persistentDataPath + "/profile.json");
     }

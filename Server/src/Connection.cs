@@ -13,14 +13,23 @@ public sealed class Connection : IClient
 {
     const int MaxMessage = 64 * 1024;
     const int MaxPendingSnapshots = 3; // connexion trop lente : on saute des instantanés plutôt que d'accumuler du retard
+    const int MaxPendingMessages = 400; // un jeu qui ne lit plus ce qu'on lui envoie : on ferme plutôt que de remplir la mémoire
+    // Débit permis : MessagesPerSecond en moyenne, par rafales de MessageBurst au plus. Au-delà, les messages sont ignorés ;
+    // un jeu qui insiste (MaxDropped) est déconnecté. Le jeu envoie quelques ordres par seconde dans le pire des cas.
+    const double MessagesPerSecond = 15, MessageBurst = 60;
+    const int MaxDropped = 200;
 
     readonly WebSocket socket;
     readonly Hub hub;
     readonly Auth auth;
     readonly Database db;
+    readonly Guard guard;
+    readonly string address;
     readonly Channel<(bool binary, byte[] data)> outbox = Channel.CreateUnbounded<(bool, byte[])>(new UnboundedChannelOptions { SingleReader = true });
     readonly CancellationTokenSource closing = new();
-    int pendingSnapshots;
+    int pendingSnapshots, pendingMessages, dropped;
+    double tokens = MessageBurst;
+    DateTime refilled = DateTime.UtcNow;
     Task writer = Task.CompletedTask;
 
     public string PlayerId { get; private set; }
@@ -33,15 +42,25 @@ public sealed class Connection : IClient
     public void Rename(string name) => Name = name;
     public IReadOnlyCollection<string> Races { get; private set; } = Array.Empty<string>();
 
-    public Connection(WebSocket socket, Hub hub, Auth auth, Database db)
+    public Connection(WebSocket socket, Hub hub, Auth auth, Database db, Guard guard, string address)
     {
         this.socket = socket;
         this.hub = hub;
         this.auth = auth;
         this.db = db;
+        this.guard = guard;
+        this.address = address;
     }
 
-    public void Send(NetMessage m) => outbox.Writer.TryWrite((false, Encoding.UTF8.GetBytes(Json.Write(m))));
+    public void Send(NetMessage m)
+    {
+        if (Interlocked.Increment(ref pendingMessages) > MaxPendingMessages)
+        {
+            Close();
+            return;
+        }
+        if (!outbox.Writer.TryWrite((false, Encoding.UTF8.GetBytes(Json.Write(m))))) Interlocked.Decrement(ref pendingMessages);
+    }
 
     public void SendBinary(byte[] data)
     {
@@ -81,6 +100,12 @@ public sealed class Connection : IClient
             {
                 var m = await Receive(linked.Token, null);
                 if (m == null) break;
+                if (!Allow())
+                {
+                    if (++dropped < MaxDropped) continue;
+                    Console.WriteLine($"Trop de messages : {PlayerId} déconnecté.");
+                    break;
+                }
                 hub.Post(() => hub.Handle(this, m));
             }
         }
@@ -105,19 +130,37 @@ public sealed class Connection : IClient
     {
         if (hello.t != Protocol.Hello) return Refuse("Connexion refusée.");
         if (hello.version != Protocol.Version) return Refuse("Mettez le jeu à jour pour jouer en ligne.");
+        if (guard.Blocked(address)) return Refuse("Trop de tentatives de connexion : réessayez dans quelques minutes.");
         var who = await auth.Identify(hello.token);
         if (who.Expired)
         {
+            guard.Failed(address); // session inconnue : peut-être une session devinée ou volée
             Send(new NetMessage { t = Protocol.Error, n = Protocol.SessionExpired, text = "Session expirée : reconnectez-vous." });
             return false;
         }
-        if (who.PlayerId == null) return Refuse("Identification impossible : reconnectez-vous.");
+        if (who.PlayerId == null)
+        {
+            guard.Failed(address);
+            return Refuse("Identification impossible : reconnectez-vous.");
+        }
+        guard.Succeeded(address);
         PlayerId = who.PlayerId;
         Session = who.Session;
         if (who.Session == null) sentSession = hello.token[Protocol.SessionPrefix.Length..];
         Name = db.Player(PlayerId)?.name ?? ""; // vide : le jeu fait choisir un nom avant de jouer
         Races = (hello.races ?? new List<string>()).Where(r => r != null).Distinct().Take(16).ToArray();
         Console.WriteLine($"Connexion : {(Name.Length > 0 ? Name : "(sans nom)")} ({PlayerId}).");
+        return true;
+    }
+
+    /// <summary>Seau de jetons : vrai si ce message entre dans le débit permis.</summary>
+    bool Allow()
+    {
+        var now = DateTime.UtcNow;
+        tokens = Math.Min(MessageBurst, tokens + (now - refilled).TotalSeconds * MessagesPerSecond);
+        refilled = now;
+        if (tokens < 1) return false;
+        tokens -= 1;
         return true;
     }
 
@@ -155,6 +198,7 @@ public sealed class Connection : IClient
             {
                 await socket.SendAsync(data, binary ? WebSocketMessageType.Binary : WebSocketMessageType.Text, true, stop);
                 if (binary) Interlocked.Decrement(ref pendingSnapshots);
+                else Interlocked.Decrement(ref pendingMessages);
             }
         }
         catch (Exception e) when (e is WebSocketException or OperationCanceledException) { }

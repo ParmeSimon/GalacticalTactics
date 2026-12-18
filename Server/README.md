@@ -78,6 +78,47 @@ Les parties en cours sont sauvegardées à l'arrêt et toutes les minutes. Les j
 
 Si vous changez le protocole (les messages de `Assets/Scripts/Core/Protocol.cs`) d'une façon incompatible avec les jeux déjà installés, augmentez `Protocol.Version`. Le serveur demandera alors aux anciens jeux de se mettre à jour.
 
+## Sécurité
+
+**Connexion**
+- Tout passe en TLS 1.2 ou 1.3 (`wss://`, certificat Let's Encrypt renouvelé par Caddy). Le jeu refuse toute adresse en clair hors de l'éditeur.
+- Le compte est le compte Apple : le serveur vérifie la signature du jeton d'Apple, l'émetteur, la date et l'application.
+- Il rend ensuite une session aléatoire de 256 bits. La base n'en garde que l'empreinte SHA-256, et 10 sessions au plus par commandant.
+- Sur l'iPhone, la session est rangée dans le trousseau d'iOS (`Assets/Plugins/iOS/GTKeychain.mm`). Elle est chiffrée, propre à l'appareil et exclue des sauvegardes.
+
+**Abus** (`Guard.cs`, `Connection.cs`)
+- Au plus 32 connexions par adresse IP, et 2000 au total.
+- Après 10 identifications ratées en 15 minutes, l'adresse est bloquée 15 minutes.
+- Débit : 15 messages par seconde, avec des rafales de 60. Un jeu qui insiste est déconnecté.
+- Un message fait au plus 64 Ko. Le hello doit arriver dans les 15 secondes.
+- Un jeu qui ne lit plus ce qu'on lui envoie est déconnecté.
+- Les clés d'Apple sont relues au plus une fois toutes les 5 minutes.
+
+**Données reçues**
+- Chaque ordre est vérifié par le serveur : il ne s'applique qu'à l'empire du joueur, et seulement à ses planètes et ses flottes.
+- Les valeurs reçues sont contrôlées : types connus, index dans les bornes, montants positifs et couverts, points ramenés sur la carte.
+- Les noms sont filtrés (`Core/Names.cs`). Toutes les requêtes SQL sont paramétrées.
+
+**Stockage**
+- La base SQLite est dans un volume Docker. Elle n'est lisible que par le compte `app` du conteneur (droits 600 et 700).
+- Ce qui est effacé est écrasé dans le fichier (`secure_delete`).
+- Une copie est faite chaque jour dans `/data/backups`, et les 7 dernières sont gardées. Ces copies restent sur le même serveur : il faudra un jour en envoyer une ailleurs.
+- La base ne contient ni e-mail ni nom réel : seulement l'identifiant Apple propre à l'app, le nom de commandant, le score et les parties.
+
+**Conteneurs** (`docker-compose.yml`)
+- Seul Caddy est exposé (ports 80 et 443). Le serveur de jeu n'est joignable que par le réseau interne de Docker.
+- Le serveur ne tourne pas en root.
+- Système de fichiers en lecture seule, aucun privilège Linux, `no-new-privileges`.
+- Mémoire et nombre de processus limités, journaux plafonnés.
+- Caddy ne laisse passer que `/`, `/ws`, `/health` et `/leaderboard`. Il ajoute les en-têtes de sécurité (HSTS, CSP…).
+
+**Machine**
+- SSH par clé uniquement (`/etc/ssh/sshd_config.d/00-galactical.conf`) : pas de mot de passe, 3 essais au plus.
+- fail2ban bannit 1 h une adresse après 5 échecs SSH en 10 minutes.
+- Pare-feu ufw : seuls les ports 22, 80 et 443 sont ouverts.
+- Mises à jour de sécurité automatiques, avec redémarrage à 5 h si nécessaire. Les parties sont sauvegardées à l'arrêt et reprennent ensuite.
+- Réglages réseau du noyau durcis (`/etc/sysctl.d/90-galactical.conf`).
+
 ## Limites à connaître
 
 - **Achats :** les Cristaux et les peuples achetés sont gardés sur le téléphone. Le serveur croit le jeu sur parole quand il dit quels peuples sont débloqués. Avant une sortie publique, il faudra les vérifier sur le serveur (reçus App Store).

@@ -8,20 +8,22 @@ using UnityEngine.UI;
 namespace GalacticTactics.UI
 {
     /// <summary>
-    /// Boutique : 4 ou 5 offres du jour (changent à minuit UTC), collection des cosmétiques possédés à équiper,
-    /// et packs de Cristaux achetés en argent réel. Deux formes : écran complet à onglets, ou panneau compact
-    /// des offres du jour posé dans le hub (HubPanel).
+    /// Boutique, en écran complet à onglets : offres du jour et ensemble de la semaine, pass de saison, récompenses
+    /// quotidiennes, peuples, collection et Cristaux (dont le pack de bienvenue). Dans le hub, une vitrine compacte
+    /// (ShopScreen.Hub.cs) en montre l'essentiel.
     /// </summary>
-    public class ShopScreen : MonoBehaviour
+    public partial class ShopScreen : MonoBehaviour
     {
         public static readonly Color CrystalColor = new(0.55f, 0.9f, 1f);
         static readonly Color StoneText = new(0.78f, 0.74f, 0.67f);
+        static readonly Color Ribbon = new(0.85f, 0.18f, 0.22f);
 
-        public enum Tab { Offers, Collection, Crystals, Races }
+        public enum Tab { Offers, Collection, Crystals, Races, Pass, Missions }
 
         static readonly (Tab tab, string label)[] Tabs =
         {
-            (Tab.Offers, "OFFRES DU JOUR"), (Tab.Races, "PEUPLES"), (Tab.Collection, "COLLECTION"), (Tab.Crystals, "CRISTAUX"),
+            (Tab.Offers, "OFFRES"), (Tab.Pass, "PASS"), (Tab.Missions, "QUOTIDIEN"), (Tab.Races, "PEUPLES"),
+            (Tab.Collection, "COLLECTION"), (Tab.Crystals, "CRISTAUX"),
         };
 
         static readonly (CosmeticCategory category, string label)[] CollectionTabs =
@@ -32,7 +34,7 @@ namespace GalacticTactics.UI
         };
 
         GameApp app;
-        bool compact; // panneau du hub : offres du jour seulement
+        bool compact; // vitrine du hub
         RectTransform screen, tabsRow, content;
         Text balance, countdown;
         Tab tab;
@@ -52,36 +54,6 @@ namespace GalacticTactics.UI
             return rt.gameObject;
         }
 
-        /// <summary>Boutique du jour dans le hub, à droite : la sélection rare du jour (4 ou 5 cosmétiques), le solde et l'achat de Cristaux.</summary>
-        public static void HubPanel(RectTransform hub, GameApp app)
-        {
-            var frame = UISkin.Panel(hub, "DailyShop");
-            frame.color = new Color(1f, 1f, 1f, 0.8f); // la planète du hub reste visible derrière
-            var panel = frame.rectTransform;
-            panel.anchorMin = Vector2.zero;
-            panel.anchorMax = Vector2.one;
-            // Entre le menu (à gauche), les boutons du haut et le numéro de version (en bas).
-            panel.offsetMin = new Vector2(680, 60);
-            panel.offsetMax = new Vector2(-30, -246);
-            var shop = panel.gameObject.AddComponent<ShopScreen>();
-            shop.app = app;
-            shop.compact = true;
-            shop.screen = hub;
-
-            var v = UIKit.VLayout(panel, 12);
-            v.padding = new RectOffset(24, 24, 18, 18);
-            var head = UIKit.Row(panel, 64, 16);
-            head.GetComponent<LayoutElement>().flexibleHeight = 0; // sinon l'en-tête partage la place libre avec les offres
-            shop.countdown = UISkin.Text(head, "", 26, StoneText, UISkin.FontTitle);
-            UIKit.Size(shop.countdown, -1, -1, 1);
-            shop.balance = UISkin.Text(head, "", 26, CrystalColor, UISkin.FontBold, TextAnchor.MiddleRight);
-            UIKit.Size(shop.balance, -1, 150);
-            UIKit.Size(UISkin.Button(head, Loc.T("+ CRISTAUX"), () => app.ShowShop(Tab.Crystals), primary: true, fontSize: 24, wings: false), -1, 210);
-            shop.content = UIKit.NewRect(panel, "Offers");
-            shop.content.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;
-            shop.Subscribe();
-        }
-
         void Build(RectTransform root)
         {
             screen = root;
@@ -96,14 +68,14 @@ namespace GalacticTactics.UI
 
             tabsRow = UIKit.NewRect(panel, "Tabs");
             UIKit.Place(tabsRow, new Vector2(0.5f, 1), new Vector2(0, -96), new Vector2(1260, 80));
-            UIKit.HLayout(tabsRow, UIMetrics.TouchGap);
+            UIKit.HLayout(tabsRow, 12);
 
             content = UIKit.Stretch(UIKit.NewRect(panel, "Content"), 50, 30, 50, 196);
 
             var backButton = UISkin.Button(screen, Loc.T("RETOUR"), () => (this.back ?? app.ShowHub)(), fontSize: UIMetrics.TextButton);
             UIKit.Place((RectTransform)backButton.transform, new Vector2(0, 0), new Vector2(100, 30), new Vector2(240, UIMetrics.MinTouch));
             countdown = UISkin.Text(screen, "", UIMetrics.TextBody, UISkin.TextWarm, UISkin.FontBold, TextAnchor.MiddleCenter);
-            UIKit.Place(countdown.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 48), new Vector2(700, 60));
+            UIKit.Place(countdown.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 48), new Vector2(760, 60));
             Subscribe();
         }
 
@@ -124,10 +96,23 @@ namespace GalacticTactics.UI
         {
             var now = DateTime.UtcNow;
             if (now >= nextRotation) { Rebuild(); return; }
-            var left = nextRotation - now;
-            countdown.text = compact
-                ? Loc.T("BOUTIQUE DU JOUR") + $"\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextWarm)}>" + Loc.F("Change dans {0:hh\\:mm\\:ss}", left) + "</color></size>"
-                : Loc.F("Nouvelles offres dans {0:hh\\:mm\\:ss}", left);
+            if (compact) { HubCountdown(now); return; }
+            countdown.text = tab switch
+            {
+                Tab.Offers => Loc.F("Nouvelles offres dans {0:hh\\:mm\\:ss}", Cosmetics.NextRotation(now) - now),
+                Tab.Pass => PassCountdown(now),
+                Tab.Missions => Loc.F("Nouvelles missions dans {0:hh\\:mm\\:ss}", ShopOffers.NextDay(now) - now),
+                Tab.Crystals when Profile.Data.WelcomeAvailable(now) && Profile.Data.WelcomeEnds is { } end =>
+                    Loc.F("Pack de bienvenue : encore {0}", Remaining(end - now)),
+                _ => "",
+            };
+        }
+
+        /// <summary>Durée restante lisible : « 2 j 04:12:09 » ou « 04:12:09 ».</summary>
+        static string Remaining(TimeSpan left)
+        {
+            if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+            return left.TotalDays >= 1 ? Loc.F("{0} j {1:hh\\:mm\\:ss}", (int)left.TotalDays, left) : left.ToString("hh\\:mm\\:ss");
         }
 
         void Show(Tab t)
@@ -139,27 +124,35 @@ namespace GalacticTactics.UI
         void Rebuild()
         {
             var now = DateTime.UtcNow;
-            nextRotation = Cosmetics.NextRotation(now);
-            balance.text = Loc.F("{0} CRISTAUX", Profile.Data.crystals);
+            nextRotation = ShopOffers.NextDay(now); // offres du jour, missions, connexion : tout change à minuit UTC
+            ShowBalance(balance, 46);
 
             UIKit.Clear(content);
             var area = UIKit.Stretch(UIKit.NewRect(content, "Tab"));
             if (compact)
             {
-                ShowOffers(area, now);
+                BuildHub(area, now);
                 return;
             }
 
-            countdown.gameObject.SetActive(tab == Tab.Offers);
             UIKit.Clear(tabsRow);
+            int passBadge = Profile.Data.Claimable(PassSeason(now));
+            int dailyBadge = Profile.Data.DailyClaimable(now);
             foreach (var (t, label) in Tabs)
-                UIKit.Size(UISkin.Button(tabsRow, Loc.T(label), () => Show(t), primary: t == tab, fontSize: 28, wings: false), -1, -1, 1);
+            {
+                string text = Loc.T(label);
+                int badge = t == Tab.Pass ? passBadge : t == Tab.Missions ? dailyBadge : 0;
+                if (badge > 0) text += $" <color=#{UIKit.Hex(UIKit.Gold)}>({badge})</color>";
+                UIKit.Size(UISkin.Button(tabsRow, text, () => Show(t), primary: t == tab, fontSize: 26, wings: false), -1, -1, 1);
+            }
             switch (tab)
             {
                 case Tab.Offers: ShowOffers(area, now); break;
                 case Tab.Collection: ShowCollection(area); break;
                 case Tab.Races: ShowRaces(area); break;
-                default: ShowCrystals(area); break;
+                case Tab.Pass: ShowPass(area, now); break;
+                case Tab.Missions: ShowMissions(area, now); break;
+                default: ShowCrystals(area, now); break;
             }
         }
 
@@ -167,43 +160,44 @@ namespace GalacticTactics.UI
 
         void ShowOffers(RectTransform area, DateTime now)
         {
-            UIKit.HLayout(area, compact ? 12 : UIMetrics.TouchGap);
-            foreach (var d in Cosmetics.Offers(now))
-            {
-                var card = UIKit.Panel(area, UIKit.CardColor, "Offer");
-                UIKit.Size(card, -1, -1, 1);
-                var v = UIKit.VLayout(card, compact ? 6 : 10);
-                int pad = compact ? 8 : 14;
-                v.padding = new RectOffset(pad, pad, pad, pad);
-                UIKit.Size(UISkin.Text(card.transform, Cosmetics.RarityName(d.Rarity).ToUpperInvariant(), UIMetrics.TextMin,
-                    Cosmetics.RarityColor(d.Rarity), UISkin.FontBold, TextAnchor.MiddleCenter), compact ? 26 : 30);
-                UIKit.Size(Preview(card.transform, d), compact ? 130 : 150);
-                if (!compact)
-                    UIKit.Size(UISkin.Text(card.transform, Cosmetics.CategoryName(d.Category), UIMetrics.TextMin, UISkin.TextDim,
-                        UISkin.FontBody, TextAnchor.MiddleCenter), 28);
-                var name = UISkin.Text(card.transform, d.Name, compact ? 24 : 28, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
-                name.verticalOverflow = VerticalWrapMode.Truncate;
-                name.resizeTextForBestFit = true;
-                name.resizeTextMinSize = 18;
-                name.resizeTextMaxSize = name.fontSize;
-                UIKit.Size(name, compact ? 62 : 60);
-                UIKit.Spacer(card.transform).GetComponent<LayoutElement>().flexibleHeight = 1; // prix en bas de la carte
+            UIKit.HLayout(area, 14);
+            BundleCard(area, ShopOffers.WeeklyBundle(now), now);
+            foreach (var d in Cosmetics.Offers(now)) OfferCard(area, d, small: false);
+        }
 
-                int font = compact ? 24 : 28;
-                Button b;
-                if (Profile.Data.Owns(d)) b = EquipButton(card.transform, d, d.Category, font);
-                else b = UISkin.Button(card.transform, compact ? $"{d.Price}" : Loc.F("{0} CRISTAUX", d.Price), () => AskBuy(d),
-                    primary: true, fontSize: compact ? 30 : 28, wings: false);
-                UIKit.Size(b, compact ? 72 : 80);
-            }
+        /// <summary>Carte d'une offre du jour : la toucher ouvre l'aperçu en action.</summary>
+        void OfferCard(Transform parent, CosmeticDef d, bool small)
+        {
+            var card = UIKit.Panel(parent, UIKit.CardColor, "Offer");
+            UIKit.Size(card, -1, -1, 1);
+            var v = UIKit.VLayout(card, small ? 4 : 8);
+            int pad = small ? 8 : 12;
+            v.padding = new RectOffset(pad, pad, pad, pad);
+            UIKit.Size(UISkin.Text(card.transform, Cosmetics.RarityName(d.Rarity).ToUpperInvariant(), small ? 20 : UIMetrics.TextMin,
+                Cosmetics.RarityColor(d.Rarity), UISkin.FontBold, TextAnchor.MiddleCenter), small ? 24 : 30);
+            var pic = Preview(card.transform, d);
+            UIKit.Size(pic, -1, -1, 1).flexibleHeight = 1;
+            var name = UISkin.Text(card.transform, d.Name, small ? 22 : 26, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
+            name.resizeTextForBestFit = true;
+            name.resizeTextMinSize = 16;
+            name.resizeTextMaxSize = name.fontSize;
+            UIKit.Size(name, small ? 46 : 60);
+
+            Button b;
+            if (Profile.Data.Owns(d)) b = EquipButton(card.transform, d, d.Category, small ? 22 : 26);
+            else b = PriceButton(card.transform, d.Price, () => AskBuy(d), small ? 26 : 30);
+            UIKit.Size(b, small ? 60 : 80);
+
+            var open = card.gameObject.AddComponent<Button>();
+            open.transition = Selectable.Transition.None;
+            open.onClick.AddListener(() => ShowItem(d));
         }
 
         void AskBuy(CosmeticDef d)
         {
             if (Profile.Data.crystals < d.Price)
             {
-                if (compact) app.ShowShop(Tab.Crystals);
-                else Show(Tab.Crystals);
+                MissingCrystals();
                 return;
             }
             Confirm(Loc.F("Acheter « {0} » pour {1} cristaux ?", d.Name, d.Price), () =>
@@ -212,19 +206,29 @@ namespace GalacticTactics.UI
             });
         }
 
-        void Confirm(string question, Action onYes)
+        void MissingCrystals()
+        {
+            if (compact) app.ShowShop(Tab.Crystals);
+            else Show(Tab.Crystals);
+        }
+
+        void Confirm(string question, Action onYes, string yes = null)
         {
             if (confirm != null) Destroy(confirm);
             var overlay = UIKit.Overlay(screen, new Color(0, 0, 0, 0.6f));
             confirm = overlay.gameObject;
             var panel = UISkin.Panel(overlay.transform);
-            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(800, 300));
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860, 320));
             var v = UIKit.VLayout(panel, UIMetrics.TouchGap);
             v.padding = new RectOffset(50, 50, 40, 40);
-            UIKit.Size(UISkin.Text(panel.transform, question, UIMetrics.TextBody, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter), 100);
+            var text = UISkin.Text(panel.transform, question, UIMetrics.TextBody, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = UIMetrics.TextMin;
+            text.resizeTextMaxSize = UIMetrics.TextBody;
+            UIKit.Size(text, 120);
             var row = UIKit.Row(panel.transform, UIMetrics.MinTouch, UIMetrics.TouchGap);
             row.GetComponent<LayoutElement>().flexibleHeight = 0;
-            UIKit.Size(UISkin.Button(row, Loc.T("ACHETER"), () =>
+            UIKit.Size(UISkin.Button(row, yes ?? Loc.T("ACHETER"), () =>
             {
                 Destroy(confirm);
                 onYes();
@@ -269,7 +273,7 @@ namespace GalacticTactics.UI
                     b = UISkin.Button(card.transform, Loc.T("DÉBLOQUÉ"), null, fontSize: 26, wings: false);
                     b.interactable = false;
                 }
-                else b = UISkin.Button(card.transform, Loc.F("{0} CRISTAUX", r.Price), () => AskBuyRace(r), primary: true, fontSize: 26, wings: false);
+                else b = PriceButton(card.transform, r.Price, () => AskBuyRace(r), 30);
                 UIKit.Size(b, 76);
             }
         }
@@ -309,7 +313,7 @@ namespace GalacticTactics.UI
             CollectionRow(list, null);
             foreach (var d in owned) CollectionRow(list, d);
             if (owned.Count == 0)
-                UIKit.Size(UISkin.Text(list, Loc.T("Aucun objet de cette catégorie pour l'instant : surveillez les offres du jour."),
+                UIKit.Size(UISkin.Text(list, Loc.T("Aucun objet de cette catégorie pour l'instant : surveillez les offres du jour et le pass de saison."),
                     UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter), 60);
         }
 
@@ -323,10 +327,16 @@ namespace GalacticTactics.UI
             UIKit.Size(Preview(card.transform, d), -1, 150);
             string label = d == null
                 ? $"<b>{Loc.T("Par défaut")}</b>\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextDim)}>{Loc.T("Apparence d'origine")}</color></size>"
-                : $"<b>{d.Name}</b>\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(Cosmetics.RarityColor(d.Rarity))}>{Cosmetics.RarityName(d.Rarity)}</color></size>";
+                : $"<b>{d.Name}</b>\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(Cosmetics.RarityColor(d.Rarity))}>{Cosmetics.RarityName(d.Rarity)}</color>"
+                  + (d.Exclusive ? $"<color=#{UIKit.Hex(UIKit.Gold)}>  •  {ExclusiveLabel(d)}</color>" : "") + "</size>";
             UIKit.Size(UISkin.Text(card.transform, label, 30, UISkin.TextSteel), -1, -1, 1);
+            if (d != null)
+                UIKit.Size(UISkin.Button(card.transform, Loc.T("VOIR"), () => ShowItem(d), fontSize: 26, wings: false), -1, 150);
             UIKit.Size(EquipButton(card.transform, d, collectionCategory), -1, 220);
         }
+
+        static string ExclusiveLabel(CosmeticDef d) =>
+            d.Season > 0 ? Loc.F("Exclusif saison {0}", d.Season) : Loc.T("Exclusif pack de bienvenue");
 
         static Button EquipButton(Transform parent, CosmeticDef d, CosmeticCategory c, int fontSize = 28)
         {
@@ -341,42 +351,10 @@ namespace GalacticTactics.UI
             return b;
         }
 
-        // ---------------- Cristaux ----------------
-
-        void ShowCrystals(RectTransform area)
-        {
-            UIKit.VLayout(area, UIMetrics.TouchGap);
-            var row = UIKit.NewRect(area, "Packs");
-            row.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;
-            UIKit.HLayout(row, 24);
-            var store = CrystalStore.Instance;
-            for (int i = 0; i < Cosmetics.Packs.Length; i++)
-            {
-                var pack = Cosmetics.Packs[i];
-                var card = UIKit.Panel(row, UIKit.CardColor, "Pack");
-                UIKit.Size(card, -1, -1, 1);
-                var v = UIKit.VLayout(card, 10);
-                v.padding = new RectOffset(16, 16, 16, 16);
-                var pic = UIKit.Panel(card.transform, new Color(0, 0, 0, 0.35f), "Preview").rectTransform;
-                UIKit.Size(pic, 170);
-                float k = 0.5f + 0.12f * i; // plus gros pack, plus gros cristal
-                Img(pic, ProceduralArt.Glow, CrystalColor, new Vector2(0.5f - k / 2, 0.5f - k / 2), new Vector2(0.5f + k / 2, 0.5f + k / 2));
-                Img(pic, ProceduralArt.Flare, Color.white, new Vector2(0.3f, 0.3f), new Vector2(0.7f, 0.7f));
-                UIKit.Size(UISkin.Text(card.transform, $"{pack.Crystals}\n<size=24>{Loc.T("CRISTAUX")}</size>", 40, CrystalColor, UISkin.FontBold,
-                    TextAnchor.MiddleCenter), 100);
-                string price = store != null ? store.Price(pack) : null;
-                var b = UISkin.Button(card.transform, price ?? "…", () => store.Buy(pack), primary: true, fontSize: 30, wings: false);
-                b.interactable = price != null;
-                UIKit.Size(b, 80);
-            }
-            string note = Loc.T(store != null && store.Ready ? "Paiement sécurisé par l'App Store." : "Connexion à l'App Store…");
-            UIKit.Size(UISkin.Text(area, note, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter), 34);
-        }
-
         // ---------------- Aperçus ----------------
 
-        /// <summary>Aperçu d'un cosmétique, dessiné avec les images du jeu teintées à ses couleurs.</summary>
-        static RectTransform Preview(Transform parent, CosmeticDef d)
+        /// <summary>Aperçu fixe d'un cosmétique, dessiné avec les images du jeu teintées à ses couleurs.</summary>
+        internal static RectTransform Preview(Transform parent, CosmeticDef d)
         {
             var rt = UIKit.Panel(parent, new Color(0, 0, 0, 0.35f), "Preview").rectTransform;
             rt.gameObject.AddComponent<RectMask2D>();
@@ -405,7 +383,11 @@ namespace GalacticTactics.UI
                     Img(rt, ProceduralArt.Glow, new Color(d.Secondary.r, d.Secondary.g, d.Secondary.b, 0.7f), new Vector2(0.35f, -0.2f), new Vector2(1.3f, 1.1f), keepAspect: false);
                     break;
                 case CosmeticCategory.Title:
-                    UIKit.Stretch(UISkin.Text(rt, Loc.F("« {0} »", d.Name), 26, d.Primary, UISkin.FontTitle, TextAnchor.MiddleCenter).rectTransform, 8, 4, 8, 4);
+                    var title = UISkin.Text(rt, Loc.F("« {0} »", d.Name), 26, d.Primary, UISkin.FontTitle, TextAnchor.MiddleCenter);
+                    title.resizeTextForBestFit = true; // un mot long ne se coupe plus en deux
+                    title.resizeTextMinSize = 12;
+                    title.resizeTextMaxSize = 26;
+                    UIKit.Stretch(title.rectTransform, 8, 4, 8, 4);
                     break;
                 case CosmeticCategory.ShipSkin:
                     Img(rt, ProceduralArt.Glow, new Color(d.Secondary.r, d.Secondary.g, d.Secondary.b, 0.6f), new Vector2(0.1f, 0f), new Vector2(0.9f, 1f));
@@ -429,6 +411,21 @@ namespace GalacticTactics.UI
             img.rectTransform.anchorMax = max;
             img.rectTransform.offsetMin = img.rectTransform.offsetMax = Vector2.zero;
             return img;
+        }
+
+        /// <summary>Bandeau de couleur posé sur une carte (« -30 % », « x2 »…).</summary>
+        static void Tag(Transform parent, string text, Color color, Vector2 anchor, Vector2 offset, float width = 120)
+        {
+            var tag = UIKit.Panel(parent, color, "Tag");
+            tag.raycastTarget = false;
+            tag.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            UIKit.Place(tag.rectTransform, anchor, offset, new Vector2(width, 34));
+            var label = UISkin.Text(tag.transform, text, 22, Color.white, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Stretch(label.rectTransform, 4, 0, 4, 0);
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 14;
+            label.resizeTextMaxSize = 22;
+            label.raycastTarget = false;
         }
     }
 }

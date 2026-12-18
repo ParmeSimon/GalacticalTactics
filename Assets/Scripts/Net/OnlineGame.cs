@@ -96,6 +96,9 @@ namespace GalacticTactics.Net
                     break;
                 case Protocol.Ended:
                     if (state != null) Notify(Result(m.result));
+                    var seasonEvents = new List<string>();
+                    SeasonTracker.OnlineEnded(state, m.result, seasonEvents);
+                    foreach (var line in seasonEvents) Notify(line);
                     break;
             }
         }

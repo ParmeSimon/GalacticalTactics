@@ -18,10 +18,17 @@ namespace GalacticTactics.Core
         public string Name { get => palette == null ? Loc.T(name) : Loc.F(name, Loc.T(palette)); set => name = value; }
         /// <summary>Nom de la palette (en français) qui remplit le {0} du nom.</summary>
         internal string Palette { set => palette = value; }
+        /// <summary>Nom de la palette (en français), null pour un titre.</summary>
+        public string PaletteName => palette;
         public CosmeticCategory Category;
         public Rarity Rarity;
         public Color Primary, Secondary;
-        public int Price => Cosmetics.PriceOf(Rarity);
+        /// <summary>Numéro de la saison du pass qui le donne (0 : cosmétique de la boutique). Un exclusif ne se vend pas.</summary>
+        public int Season;
+        /// <summary>Donné par le pack de bienvenue : exclusif lui aussi.</summary>
+        public bool Pack;
+        public bool Exclusive => Season > 0 || Pack;
+        public int Price => Exclusive ? 0 : Cosmetics.PriceOf(Rarity);
     }
 
     /// <summary>Pack de Cristaux vendu en argent réel (produit consommable de l'App Store).</summary>
@@ -165,6 +172,8 @@ namespace GalacticTactics.Core
                     Id = "title_" + key, Name = name, Category = CosmeticCategory.Title, Rarity = rarity,
                     Primary = RarityColor(rarity), Secondary = RarityColor(rarity),
                 });
+            list.AddRange(Seasons.CatalogItems(ColorCategories));
+            list.AddRange(ShopOffers.WelcomeItems());
             return list;
         }
 
@@ -193,7 +202,7 @@ namespace GalacticTactics.Core
             var offers = new List<CosmeticDef>();
             foreach (var c in categories.Take(count))
             {
-                var pool = All.Where(x => x.Category == c).ToList();
+                var pool = All.Where(x => x.Category == c && !x.Exclusive).ToList();
                 offers.Add(pool[(int)(Next(ref rng) % (uint)pool.Count)]);
             }
             return offers;
@@ -211,9 +220,30 @@ namespace GalacticTactics.Core
         }
     }
 
+    /// <summary>Progression du pass de saison (dans le profil du joueur).</summary>
+    [Serializable]
+    public class SeasonProgress
+    {
+        public string id;
+        public int xp;
+        public bool premium;
+        /// <summary>Paliers dont la récompense gratuite / premium a été récupérée.</summary>
+        public List<int> free = new(), paid = new();
+        /// <summary>Ce qui a déjà rapporté de l'expérience dans chaque partie récente (on ne gagne pas deux fois la même planète).</summary>
+        public List<SeasonGame> games = new();
+    }
+
+    [Serializable]
+    public class SeasonGame
+    {
+        public string id;
+        public int colonies, techs;
+        public bool won;
+    }
+
     /// <summary>Profil du joueur hors partie : Cristaux, cosmétiques possédés et équipés.</summary>
     [Serializable]
-    public class CosmeticProfile
+    public partial class CosmeticProfile
     {
         public int crystals;
         public List<string> owned = new();
@@ -235,6 +265,99 @@ namespace GalacticTactics.Core
             crystals -= r.Price;
             races.Add(r.Id);
             return true;
+        }
+
+        /// <summary>Progression dans le pass de saison en cours (remise à zéro à chaque nouvelle saison).</summary>
+        public SeasonProgress season = new();
+
+        /// <summary>
+        /// La progression de la saison en cours, null entre deux saisons. Nouvelle saison : les récompenses débloquées mais
+        /// pas encore récupérées de la précédente sont données, puis on repart de zéro.
+        /// </summary>
+        public SeasonProgress Season(DateTime utcNow)
+        {
+            var current = Seasons.Current(utcNow);
+            season ??= new SeasonProgress();
+            if (current == null) return null;
+            if (season.id != current.Id)
+            {
+                if (Seasons.Get(season.id) is { } old) ClaimAll(old);
+                season = new SeasonProgress { id = current.Id };
+            }
+            return season;
+        }
+
+        public bool Claimed(SeasonTier t, bool premium) => (premium ? season.paid : season.free).Contains(t.Level);
+
+        /// <summary>Vrai si la récompense peut être récupérée maintenant (palier atteint, voie premium achetée).</summary>
+        public bool CanClaim(SeasonDef s, SeasonTier t, bool premium)
+        {
+            if (s == null || t == null || season.id != s.Id || Seasons.Level(season.xp) < t.Level || Claimed(t, premium)) return false;
+            var reward = premium ? t.Premium : t.Free;
+            return reward != null && (!premium || season.premium);
+        }
+
+        public bool Claim(SeasonDef s, SeasonTier t, bool premium)
+        {
+            if (!CanClaim(s, t, premium)) return false;
+            Grant(premium ? t.Premium : t.Free);
+            (premium ? season.paid : season.free).Add(t.Level);
+            return true;
+        }
+
+        /// <summary>Tout ce qui est récupérable d'un coup ; le nombre de récompenses données.</summary>
+        public int ClaimAll(SeasonDef s)
+        {
+            int n = 0;
+            foreach (var t in s.Tiers)
+            {
+                if (Claim(s, t, false)) n++;
+                if (Claim(s, t, true)) n++;
+            }
+            return n;
+        }
+
+        public int Claimable(SeasonDef s) => s == null ? 0 : s.Tiers.Count(t => CanClaim(s, t, false)) + s.Tiers.Count(t => CanClaim(s, t, true));
+
+        void Grant(SeasonReward r)
+        {
+            crystals += r.Crystals;
+            var d = r.Cosmetic;
+            if (d != null && !Owns(d))
+            {
+                owned.Add(d.Id);
+                if (Equipped(d.Category) == null) Equip(d); // rien d'équipé dans cette catégorie : on le montre tout de suite
+            }
+        }
+
+        /// <summary>Débloque la voie premium de la saison en cours.</summary>
+        public bool BuyPremium(DateTime utcNow)
+        {
+            var p = Season(utcNow);
+            if (p == null || p.premium || crystals < Seasons.PremiumPrice) return false;
+            crystals -= Seasons.PremiumPrice;
+            p.premium = true;
+            return true;
+        }
+
+        /// <summary>Passe directement au palier suivant.</summary>
+        public bool BuyTier(DateTime utcNow)
+        {
+            var p = Season(utcNow);
+            if (p == null || Seasons.Level(p.xp) >= Seasons.TierCount || crystals < Seasons.TierSkipPrice) return false;
+            crystals -= Seasons.TierSkipPrice;
+            p.xp = Seasons.Level(p.xp) * Seasons.TierXp;
+            return true;
+        }
+
+        /// <summary>Ajoute de l'expérience de saison ; le nombre de paliers gagnés.</summary>
+        public int AddSeasonXp(int xp, DateTime utcNow)
+        {
+            var p = Season(utcNow);
+            if (p == null || xp <= 0) return 0;
+            int before = Seasons.Level(p.xp);
+            p.xp = Math.Min(p.xp + xp, (Seasons.TierCount - 1) * Seasons.TierXp);
+            return Seasons.Level(p.xp) - before;
         }
 
         public CosmeticDef Equipped(CosmeticCategory c) =>
@@ -260,12 +383,21 @@ namespace GalacticTactics.Core
         /// <summary>Retour à l'apparence par défaut pour cette catégorie.</summary>
         public void Unequip(CosmeticCategory c) => equipped.RemoveAll(id => Cosmetics.Get(id)?.Category == c);
 
-        /// <summary>Crédite un pack de Cristaux payé ; false si le produit est inconnu ou l'achat déjà crédité.</summary>
+        /// <summary>
+        /// Crédite un achat App Store (pack de Cristaux, pack de bienvenue) ; false si le produit est inconnu ou l'achat
+        /// déjà crédité. Le tout premier pack de Cristaux est doublé.
+        /// </summary>
         public bool Credit(string productId, string transactionId)
         {
+            if (!string.IsNullOrEmpty(transactionId) && transactions.Contains(transactionId)) return false;
             var pack = Cosmetics.Pack(productId);
-            if (pack == null || (!string.IsNullOrEmpty(transactionId) && transactions.Contains(transactionId))) return false;
-            crystals += pack.Crystals;
+            if (pack != null)
+            {
+                crystals += FirstPackDoubled ? pack.Crystals * 2 : pack.Crystals;
+                firstPackDone = true;
+            }
+            else if (productId == ShopOffers.WelcomeProductId) GrantWelcome();
+            else return false;
             if (!string.IsNullOrEmpty(transactionId)) transactions.Add(transactionId);
             return true;
         }

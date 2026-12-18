@@ -1,20 +1,44 @@
 # Serveur + Caddy (HTTPS automatique avec Let's Encrypt : obligatoire pour l'iPhone, qui exige wss://).
 # Sur le serveur loué, dans le dossier du dépôt :
 #   DOMAIN=jeu.mondomaine.fr docker compose -f Server/docker-compose.yml up -d --build
+# Seul Caddy est exposé sur Internet (80/443) ; le serveur de jeu n'écoute que sur le réseau interne de Docker.
+# Les deux conteneurs sont verrouillés : système de fichiers en lecture seule, aucun privilège Linux superflu,
+# mémoire et processus limités, journaux plafonnés.
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
 services:
   game:
+    <<: *hardening
     build:
       context: ..
       dockerfile: Server/Dockerfile
-    restart: unless-stopped
     environment:
       - GT_APPLE_BUNDLE_ID=${GT_APPLE_BUNDLE_ID:-com.galacticaltactics.game}
       - GT_FAKES=${GT_FAKES:-0}
     volumes:
       - game-data:/data
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 2g
+    networks:
+      - internal
   caddy:
+    <<: *hardening
     image: caddy:2
-    restart: unless-stopped
+    cap_add:
+      - NET_BIND_SERVICE # ports 80 et 443
     ports:
       - "80:80"
       - "443:443"
@@ -23,8 +47,17 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
+      - caddy-config:/config
+    tmpfs:
+      - /tmp:size=16m
+    mem_limit: 256m
+    networks:
+      - internal
     depends_on:
       - game
+networks:
+  internal:
 volumes:
   game-data:
   caddy-data:
+  caddy-config:

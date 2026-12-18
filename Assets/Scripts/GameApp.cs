@@ -213,6 +213,9 @@ namespace GalacticTactics
                 visibility.Update(pendingEvents);
             }
 
+            // Pass de saison : l'expérience gagnée en jouant (en ligne, le temps ne s'arrête jamais).
+            SeasonTracker.Update(state, paused: !state.multiplayer && Speed <= 0f, pendingEvents);
+
             if (state.replica) DropRepeatedEvents();
             if (pendingEvents.Count > 0)
             {

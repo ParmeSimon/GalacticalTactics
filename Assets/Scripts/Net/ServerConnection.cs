@@ -66,6 +66,7 @@ namespace GalacticTactics.Net
         /// <summary>
         /// Adresse du serveur : celle de Resources/server_url.txt (le serveur en ligne). Dans l'éditeur, le serveur local
         /// (Server/, lancé avec GT_DEV=1) : le serveur en ligne n'accepte que les comptes Apple, absents de l'éditeur.
+        /// Hors éditeur, seule une adresse chiffrée (wss://) est acceptée : la session et les ordres ne passent jamais en clair.
         /// </summary>
         public static string Url
         {
@@ -74,7 +75,9 @@ namespace GalacticTactics.Net
                 if (Application.isEditor) return "ws://localhost:8080/ws";
                 var file = Resources.Load<TextAsset>("server_url");
                 var url = file != null ? file.text.Trim() : "";
-                return string.IsNullOrEmpty(url) ? "ws://localhost:8080/ws" : url;
+                if (url.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)) return url;
+                Debug.LogError($"Adresse du serveur refusée (wss:// obligatoire) : {url}");
+                return "wss://invalid.invalid/ws";
             }
         }
 
@@ -154,13 +157,9 @@ namespace GalacticTactics.Net
         /// <summary>Session du serveur, une par compte Apple sur cet appareil (deux comptes = deux commandants).</summary>
         static string Session
         {
-            get => PlayerPrefs.GetString(SessionKey, "");
-            set
-            {
-                if (string.IsNullOrEmpty(value)) PlayerPrefs.DeleteKey(SessionKey);
-                else PlayerPrefs.SetString(SessionKey, value);
-                PlayerPrefs.Save();
-            }
+            // Dans le trousseau d'iOS (SecureStore) : la session vaut un mot de passe.
+            get => SecureStore.Get(SessionKey);
+            set => SecureStore.Set(SessionKey, value);
         }
 
         static string SessionKey

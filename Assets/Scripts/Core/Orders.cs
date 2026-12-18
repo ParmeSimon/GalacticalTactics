@@ -175,8 +175,9 @@ namespace GalacticTactics.Core
                 case OrderType.MoveTo:
                 {
                     var f = MyFleet(cmd.b);
-                    if (f == null || float.IsNaN(cmd.x) || float.IsNaN(cmd.y)) return false;
-                    GameRules.OrderMoveTo(f, new Vector2(cmd.x, cmd.y));
+                    if (f == null || !float.IsFinite(cmd.x) || !float.IsFinite(cmd.y)) return false;
+                    // Un point hors de la carte (ordre trafiqué) est ramené sur son bord.
+                    GameRules.OrderMoveTo(f, new Vector2(Mathf.Clamp(cmd.x, 0f, s.width), Mathf.Clamp(cmd.y, 0f, s.height)));
                     return true;
                 }
                 case OrderType.Join:

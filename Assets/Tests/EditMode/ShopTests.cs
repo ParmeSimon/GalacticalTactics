@@ -13,7 +13,9 @@ namespace GalacticTactics.Tests
         [Test]
         public void Catalogue_CentCosmetiques_IdentifiantsUniques_ToutesCategories()
         {
-            Assert.AreEqual(100, Cosmetics.All.Count);
+            Assert.AreEqual(100, Cosmetics.All.Count(x => !x.Exclusive), "boutique");
+            Assert.AreEqual(20 * Seasons.All.Count, Cosmetics.All.Count(x => x.Season > 0), "pass de saison : 20 exclusifs par saison");
+            Assert.AreEqual(3, Cosmetics.All.Count(x => x.Pack), "pack de bienvenue");
             Assert.AreEqual(Cosmetics.All.Count, Cosmetics.All.Select(x => x.Id).Distinct().Count());
             foreach (CosmeticCategory c in Enum.GetValues(typeof(CosmeticCategory)))
                 Assert.Greater(Cosmetics.All.Count(x => x.Category == c), Cosmetics.MaxDailyOffers, c.ToString());
@@ -102,7 +104,7 @@ namespace GalacticTactics.Tests
             Assert.IsFalse(p.Credit(pack.ProductId, "tx-1"), "achat redélivré par la boutique");
             Assert.IsTrue(p.Credit(pack.ProductId, "tx-2"));
             Assert.IsFalse(p.Credit("produit_inconnu", "tx-3"));
-            Assert.AreEqual(pack.Crystals * 2, p.crystals);
+            Assert.AreEqual(pack.Crystals * 3, p.crystals, "le tout premier pack est doublé");
         }
     }
 }

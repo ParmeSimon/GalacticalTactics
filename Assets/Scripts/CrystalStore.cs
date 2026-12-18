@@ -7,8 +7,8 @@ using UnityEngine.Purchasing;
 namespace GalacticTactics
 {
     /// <summary>
-    /// Vente des packs de Cristaux par Unity IAP (App Store sur iPhone, boutique simulée dans l'éditeur).
-    /// Les produits (Cosmetics.Packs) doivent exister, en consommables, dans App Store Connect.
+    /// Vente des packs de Cristaux et du pack de bienvenue par Unity IAP (App Store sur iPhone, boutique simulée dans l'éditeur).
+    /// Les produits (Cosmetics.Packs et ShopOffers.WelcomeProductId) doivent exister, en consommables, dans App Store Connect.
     /// </summary>
     public class CrystalStore : MonoBehaviour
     {
@@ -51,8 +51,9 @@ namespace GalacticTactics
                     Changed?.Invoke();
                 };
                 await controller.Connect();
-                controller.FetchProductsWithNoRetries(
-                    Cosmetics.Packs.Select(p => new ProductDefinition(p.ProductId, ProductType.Consumable)).ToList(), store);
+                var products = Cosmetics.Packs.Select(p => new ProductDefinition(p.ProductId, ProductType.Consumable)).ToList();
+                products.Add(new ProductDefinition(ShopOffers.WelcomeProductId, ProductType.Consumable));
+                controller.FetchProductsWithNoRetries(products, store);
             }
             catch (Exception e)
             {
@@ -61,11 +62,15 @@ namespace GalacticTactics
         }
 
         /// <summary>Prix affiché par la boutique, dans la monnaie du joueur (null tant qu'il n'est pas connu).</summary>
-        public string Price(CrystalPack pack) => controller?.GetProductById(pack.ProductId, store)?.metadata.localizedPriceString;
+        public string Price(CrystalPack pack) => Price(pack.ProductId);
 
-        public void Buy(CrystalPack pack)
+        public string Price(string productId) => controller?.GetProductById(productId, store)?.metadata.localizedPriceString;
+
+        public void Buy(CrystalPack pack) => Buy(pack.ProductId);
+
+        public void Buy(string productId)
         {
-            var product = controller?.GetProductById(pack.ProductId, store);
+            var product = controller?.GetProductById(productId, store);
             if (product != null) controller.PurchaseProduct(product);
         }
 

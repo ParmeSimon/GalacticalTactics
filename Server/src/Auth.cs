@@ -17,6 +17,9 @@ public sealed class Auth
     const string AppleKeysUrl = "https://appleid.apple.com/auth/keys";
     const string AppleIssuer = "https://appleid.apple.com";
     static readonly TimeSpan KeysLife = TimeSpan.FromHours(6);
+    // Un jeton signé par une clé inconnue fait relire les clés d'Apple, mais pas plus d'une fois par RefreshGap :
+    // des jetons inventés à la chaîne ne transforment pas le serveur en canon à requêtes vers Apple.
+    static readonly TimeSpan RefreshGap = TimeSpan.FromMinutes(5);
 
     readonly bool dev;
     readonly string bundleId;
@@ -101,7 +104,8 @@ public sealed class Auth
         await keysLock.WaitAsync();
         try
         {
-            if (keys == null || refresh || DateTime.UtcNow - keysAt > KeysLife)
+            var age = DateTime.UtcNow - keysAt;
+            if (keys == null || (refresh && age > RefreshGap) || age > KeysLife)
             {
                 var json = await http.GetStringAsync(AppleKeysUrl);
                 keys = new JsonWebKeySet(json).GetSigningKeys();

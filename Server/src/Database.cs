@@ -21,7 +21,8 @@ public sealed class Database
 
     public Database(string path)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+        folder = Path.GetDirectoryName(Path.GetFullPath(path));
+        Directory.CreateDirectory(folder);
         connection = new SqliteConnectionStringBuilder { DataSource = path, Cache = SqliteCacheMode.Shared }.ToString();
         using var db = Open();
         Exec(db, """
@@ -51,11 +52,51 @@ public sealed class Database
 
     /// <summary>Une session inutilisée pendant ce nombre de jours expire : le jeu se reconnecte alors avec Apple.</summary>
     public const int SessionDays = 180;
+    /// <summary>Sessions gardées par commandant (une par appareil) : les plus anciennes sont effacées.</summary>
+    public const int SessionsPerPlayer = 10;
+
+    readonly string folder;
+
+    /// <summary>
+    /// Le dossier de la base et ses fichiers ne sont lisibles que par le compte du serveur (Linux). Appelé après l'ouverture,
+    /// quand SQLite a créé ses fichiers (-wal, -shm).
+    /// </summary>
+    public void Protect()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const UnixFileMode dirMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        try
+        {
+            File.SetUnixFileMode(folder, dirMode);
+            foreach (var dir in Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories)) File.SetUnixFileMode(dir, dirMode);
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch (Exception e) { Console.WriteLine($"Droits des fichiers de la base : {e.Message}"); }
+    }
+
+    /// <summary>
+    /// Copie de sauvegarde cohérente (VACUUM INTO, même pendant le jeu) dans backups/, une par jour ; garde les keep dernières.
+    /// Rend le fichier écrit, ou null s'il existait déjà.
+    /// </summary>
+    public string Backup(int keep = 7)
+    {
+        var dir = Path.Combine(folder, "backups");
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, $"galactical-{DateTime.UtcNow:yyyy-MM-dd}.db");
+        if (File.Exists(file)) return null;
+        using (var db = Open()) Exec(db, "VACUUM INTO $f", ("$f", file));
+        foreach (var old in Directory.GetFiles(dir, "galactical-*.db").OrderByDescending(f => f).Skip(keep)) File.Delete(old);
+        Protect();
+        return file;
+    }
 
     SqliteConnection Open()
     {
         var db = new SqliteConnection(connection);
         db.Open();
+        // Ce qui est effacé (compte supprimé, session finie) est écrasé dans le fichier, pas seulement marqué libre.
+        Exec(db, "PRAGMA secure_delete = ON");
         return db;
     }
 
@@ -129,6 +170,10 @@ public sealed class Database
         using var db = Open();
         Exec(db, "INSERT INTO sessions (hash, player, created, seen) VALUES ($h, $p, $now, $now)",
             ("$h", Hash(secret)), ("$p", player), ("$now", Now));
+        Exec(db, """
+            DELETE FROM sessions WHERE player = $p AND hash NOT IN
+                (SELECT hash FROM sessions WHERE player = $p ORDER BY seen DESC, created DESC LIMIT $keep)
+            """, ("$p", player), ("$keep", SessionsPerPlayer));
         return secret;
     }
 

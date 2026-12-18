@@ -56,6 +56,25 @@
     { "fr": "Maître de la galaxie", "en": "Master of the Galaxy", "ko": "은하의 지배자" },
     { "fr": "PEUPLES", "en": "PEOPLES", "ko": "종족" },
     { "fr": "DÉBLOQUÉ", "en": "UNLOCKED", "ko": "해금됨" },
-    { "fr": "Débloquer les {0} pour {1} cristaux ? Vous pourrez les jouer en solo et en ligne.", "en": "Unlock the {0} for {1} crystals? You will be able to play them solo and online.", "ko": "{1} 크리스탈로 {0}을(를) 해금할까요? 솔로와 온라인에서 플레이할 수 있습니다." }
+    { "fr": "Débloquer les {0} pour {1} cristaux ? Vous pourrez les jouer en solo et en ligne.", "en": "Unlock the {0} for {1} crystals? You will be able to play them solo and online.", "ko": "{1} 크리스탈로 {0}을(를) 해금할까요? 솔로와 온라인에서 플레이할 수 있습니다." },
+    { "fr": "Éclipse", "en": "Eclipse", "ko": "일식" },
+    { "fr": "Pénombre", "en": "Penumbra", "ko": "반영" },
+    { "fr": "Couronne solaire", "en": "Solar Corona", "ko": "태양 코로나" },
+    { "fr": "Éclipse totale", "en": "Total Eclipse", "ko": "개기일식" },
+    { "fr": "Veilleur de l'ombre", "en": "Shadow Watcher", "ko": "그림자 감시자" },
+    { "fr": "Chasseur d'éclipses", "en": "Eclipse Hunter", "ko": "일식 사냥꾼" },
+    { "fr": "Seigneur de l'Éclipse", "en": "Lord of the Eclipse", "ko": "일식의 군주" },
+    { "fr": "Givre astral", "en": "Astral Frost", "ko": "별빛 서리" },
+    { "fr": "Givre", "en": "Frost", "ko": "서리" },
+    { "fr": "Cristal de glace", "en": "Ice Crystal", "ko": "얼음 결정" },
+    { "fr": "Zéro absolu", "en": "Absolute Zero", "ko": "절대 영도" },
+    { "fr": "Marcheur du givre", "en": "Frost Walker", "ko": "서리 방랑자" },
+    { "fr": "Briseur de glaces", "en": "Icebreaker", "ko": "쇄빙자" },
+    { "fr": "Souverain du zéro absolu", "en": "Sovereign of Absolute Zero", "ko": "절대 영도의 군주" },
+    { "fr": "Exclusif saison {0}", "en": "Season {0} exclusive", "ko": "시즌 {0} 독점" },
+    { "fr": "Ensemble {0}", "en": "{0} Set", "ko": "{0} 세트" },
+    { "fr": "Pionnier", "en": "Pioneer", "ko": "개척자" },
+    { "fr": "Pionnier de la galaxie", "en": "Pioneer of the Galaxy", "ko": "은하의 개척자" },
+    { "fr": "Exclusif pack de bienvenue", "en": "Welcome pack exclusive", "ko": "환영 팩 독점" }
   ]
 }

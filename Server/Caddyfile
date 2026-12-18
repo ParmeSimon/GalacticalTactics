@@ -1,4 +1,26 @@
 # HTTPS devant le serveur de jeu : https://DOMAIN et wss://DOMAIN/ws
+# Seules les adresses du jeu passent ; tout le reste reçoit 404. TLS 1.2 minimum, certificats Let's Encrypt automatiques.
 {$DOMAIN} {
-	reverse_proxy game:8080
+	tls {
+		protocols tls1.2 tls1.3
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		Permissions-Policy "interest-cohort=()"
+		-Server
+	}
+	request_body {
+		max_size 64KB
+	}
+	@game path / /ws /health /leaderboard
+	handle @game {
+		reverse_proxy game:8080
+	}
+	handle {
+		respond 404
+	}
 }

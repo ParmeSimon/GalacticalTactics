@@ -96,6 +96,72 @@ public class ServerTests
         Assert.IsNull((await new Auth(dev: false, "x", db).Identify(Protocol.DevPrefix + "abc")).PlayerId, "dev refusé en production");
     }
 
+    // ---------------- Sécurité ----------------
+
+    [Test]
+    public void Securite_ConnexionsParAdresseEtBlocageApresEchecs()
+    {
+        var guard = new Guard();
+        for (int i = 0; i < Guard.MaxPerAddress; i++) Assert.IsTrue(guard.TryEnter("1.2.3.4"));
+        Assert.IsFalse(guard.TryEnter("1.2.3.4"), "trop de connexions depuis la même adresse");
+        Assert.IsTrue(guard.TryEnter("5.6.7.8"), "les autres adresses passent");
+        guard.Leave("1.2.3.4");
+        Assert.IsTrue(guard.TryEnter("1.2.3.4"), "une place s'est libérée");
+
+        for (int i = 0; i < Guard.MaxFailures - 1; i++) guard.Failed("9.9.9.9");
+        Assert.IsFalse(guard.Blocked("9.9.9.9"));
+        guard.Failed("9.9.9.9");
+        Assert.IsTrue(guard.Blocked("9.9.9.9"), "bloquée après trop d'identifications ratées");
+        Assert.IsFalse(guard.Blocked("5.6.7.8"));
+        guard.Succeeded("9.9.9.9");
+        Assert.IsFalse(guard.Blocked("9.9.9.9"));
+    }
+
+    [Test]
+    public void Securite_SessionsLimiteesParCommandant()
+    {
+        db.Create("p");
+        var secrets = Enumerable.Range(0, Database.SessionsPerPlayer + 3).Select(_ => db.NewSession("p")).ToList();
+        Assert.AreEqual(Database.SessionsPerPlayer, secrets.Count(x => db.SessionPlayer(x) == "p"), "les plus anciennes sont effacées");
+        Assert.AreEqual("p", db.SessionPlayer(secrets[^1]), "la dernière marche");
+        Assert.IsNull(db.SessionPlayer(secrets[0]));
+    }
+
+    [Test]
+    public void Securite_SauvegardeQuotidienne()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"gt-backup-{Guid.NewGuid():N}");
+        try
+        {
+            var local = new Database(Path.Combine(dir, "galactical.db"));
+            local.Touch("p", "Amiral");
+            var file = local.Backup();
+            Assert.IsTrue(File.Exists(file));
+            Assert.IsNull(local.Backup(), "une seule par jour");
+            var copy = new Database(file);
+            Assert.AreEqual("Amiral", copy.Player("p").name, "la copie contient les commandants");
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Test]
+    public void Securite_OrdreDeplacementHorsCarteRamene()
+    {
+        var (a, _, room) = Duel();
+        int ea = a.Last(Protocol.Start).empireId;
+        var fleet = room.State.fleets.First(f => f.ownerId == ea);
+        Send(a, new NetMessage { t = Protocol.Command, cmd = new GameCommand { type = OrderType.MoveTo, b = fleet.id, x = float.PositiveInfinity, y = 5 } });
+        Assert.IsFalse(fleet.moveToPoint, "infini refusé");
+        Send(a, new NetMessage { t = Protocol.Command, cmd = new GameCommand { type = OrderType.MoveTo, b = fleet.id, x = 1e9f, y = -1e9f } });
+        Assert.IsTrue(fleet.moveToPoint);
+        Assert.AreEqual(room.State.width, fleet.tx);
+        Assert.AreEqual(0f, fleet.ty);
+    }
+
     [Test]
     public void Comptes_NomObligatoireEtUnique()
     {
