@@ -1,62 +1,100 @@
+using GalacticTactics.Core;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 namespace GalacticTactics.Server;
 
 /// <summary>
-/// Qui se connecte : le jeu envoie le jeton de Unity Authentication (connexion anonyme liée à l'appareil, ou au compte Apple).
-/// Le serveur vérifie sa signature avec les clés publiques de Unity, sa date, et le projet Unity s'il est configuré.
-/// Mode développement (GT_DEV=1) : un jeton « dev:identifiant » suffit, pour tester sans Unity.
+/// Qui se connecte. Le jeu envoie dans hello un de ces jetons :
+/// - « apple:… » : le jeton d'identité de « Se connecter avec Apple ». Le serveur vérifie sa signature avec les clés
+///   publiques d'Apple, l'émetteur, sa date et l'application (GT_APPLE_BUNDLE_ID). Le commandant est alors le compte Apple :
+///   le même sur tous les appareils, et après une réinstallation. Le serveur rend une session à garder.
+/// - « session:… » : la session rendue à la première connexion (valable tant qu'elle sert, au plus SessionDays sans venir).
+/// - « dev:… » : mode développement seulement (GT_DEV=1), pour tester sans iPhone.
 /// </summary>
 public sealed class Auth
 {
-    const string KeysUrl = "https://player-auth.services.api.unity.com/.well-known/jwks.json";
+    const string AppleKeysUrl = "https://appleid.apple.com/auth/keys";
+    const string AppleIssuer = "https://appleid.apple.com";
     static readonly TimeSpan KeysLife = TimeSpan.FromHours(6);
 
     readonly bool dev;
-    readonly string projectId;
+    readonly string bundleId;
+    readonly Database db;
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(10) };
     readonly JsonWebTokenHandler handler = new();
     readonly SemaphoreSlim keysLock = new(1, 1);
     IList<SecurityKey> keys;
     DateTime keysAt;
 
-    public Auth(bool dev, string projectId)
+    public Auth(bool dev, string bundleId, Database db)
     {
         this.dev = dev;
-        this.projectId = string.IsNullOrWhiteSpace(projectId) ? null : projectId.Trim();
+        this.bundleId = string.IsNullOrWhiteSpace(bundleId) ? null : bundleId.Trim();
+        this.db = db;
+        if (this.bundleId == null && !dev)
+            Console.WriteLine("Attention : GT_APPLE_BUNDLE_ID n'est pas réglé, les jetons Apple d'autres applications seraient acceptés.");
     }
 
-    /// <summary>Identifiant du joueur, ou null si le jeton n'est pas valable.</summary>
-    public async Task<string> PlayerId(string token)
+    /// <summary>Résultat d'une identification : le commandant, la session à rendre au jeu, ou la raison du refus.</summary>
+    public sealed record Result(string PlayerId, string Session, bool Expired = false);
+
+    public async Task<Result> Identify(string token)
     {
-        if (string.IsNullOrWhiteSpace(token)) return null;
-        if (token.StartsWith("dev:", StringComparison.Ordinal))
-            return dev && token.Length > 4 && token.Length <= 68 ? "dev-" + token[4..] : null;
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 4096) return new Result(null, null);
 
-        var result = await Validate(token, refresh: false);
-        if (!result.IsValid && result.Exception is SecurityTokenSignatureKeyNotFoundException)
-            result = await Validate(token, refresh: true); // Unity a changé de clés
-        if (!result.IsValid) return null;
-
-        var jwt = (JsonWebToken)result.SecurityToken;
-        if (projectId != null && !jwt.Claims.Any(c => c.Value.Contains(projectId, StringComparison.OrdinalIgnoreCase)))
-            return null; // jeton d'un autre projet Unity
-        return jwt.Subject;
-    }
-
-    async Task<TokenValidationResult> Validate(string token, bool refresh)
-    {
-        var signing = await Keys(refresh);
-        return await handler.ValidateTokenAsync(token, new TokenValidationParameters
+        if (token.StartsWith(Protocol.SessionPrefix, StringComparison.Ordinal))
         {
-            IssuerSigningKeys = signing,
-            ValidateIssuer = false,      // émetteur propre à Unity, vérifié par la signature
-            ValidateAudience = false,    // l'audience contient le projet : vérifiée à part (GT_UNITY_PROJECT_ID)
-            ValidateLifetime = true,
+            var id = db.SessionPlayer(token[Protocol.SessionPrefix.Length..]);
+            return id == null ? new Result(null, null, Expired: true) : new Result(id, null);
+        }
+
+        if (token.StartsWith(Protocol.DevPrefix, StringComparison.Ordinal))
+        {
+            var devId = token[Protocol.DevPrefix.Length..];
+            if (!dev || devId.Length == 0 || devId.Length > 64) return new Result(null, null);
+            return NewSession("dev-" + devId);
+        }
+
+        if (token.StartsWith(Protocol.ApplePrefix, StringComparison.Ordinal))
+        {
+            var subject = await AppleSubject(token[Protocol.ApplePrefix.Length..]);
+            return subject == null ? new Result(null, null) : NewSession("apple:" + subject);
+        }
+        return new Result(null, null);
+    }
+
+    Result NewSession(string playerId)
+    {
+        db.Create(playerId);
+        return new Result(playerId, db.NewSession(playerId));
+    }
+
+    /// <summary>Le compte Apple (claim sub) si le jeton d'identité est authentique et récent, sinon null.</summary>
+    async Task<string> AppleSubject(string jwt)
+    {
+        var result = await Validate(jwt, refresh: false);
+        if (!result.IsValid && result.Exception is SecurityTokenSignatureKeyNotFoundException)
+            result = await Validate(jwt, refresh: true); // Apple a changé de clés
+        if (!result.IsValid)
+        {
+            Console.WriteLine($"Jeton Apple refusé : {result.Exception?.Message}");
+            return null;
+        }
+        var subject = ((JsonWebToken)result.SecurityToken).Subject;
+        return string.IsNullOrEmpty(subject) || subject.Length > 128 ? null : subject;
+    }
+
+    async Task<TokenValidationResult> Validate(string jwt, bool refresh) =>
+        await handler.ValidateTokenAsync(jwt, new TokenValidationParameters
+        {
+            IssuerSigningKeys = await Keys(refresh),
+            ValidIssuer = AppleIssuer,
+            ValidateAudience = bundleId != null,
+            ValidAudience = bundleId,
+            ValidateLifetime = true, // un jeton d'identité Apple vit 10 minutes
             ClockSkew = TimeSpan.FromMinutes(2),
         });
-    }
 
     async Task<IList<SecurityKey>> Keys(bool refresh)
     {
@@ -65,7 +103,7 @@ public sealed class Auth
         {
             if (keys == null || refresh || DateTime.UtcNow - keysAt > KeysLife)
             {
-                var json = await http.GetStringAsync(KeysUrl);
+                var json = await http.GetStringAsync(AppleKeysUrl);
                 keys = new JsonWebKeySet(json).GetSigningKeys();
                 keysAt = DateTime.UtcNow;
             }
@@ -73,7 +111,7 @@ public sealed class Auth
         }
         catch (Exception e)
         {
-            Console.WriteLine($"Clés de Unity Authentication indisponibles : {e.Message}");
+            Console.WriteLine($"Clés d'Apple indisponibles : {e.Message}");
             return keys ?? new List<SecurityKey>();
         }
         finally { keysLock.Release(); }

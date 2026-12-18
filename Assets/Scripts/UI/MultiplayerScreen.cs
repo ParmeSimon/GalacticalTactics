@@ -29,6 +29,10 @@ namespace GalacticTactics.UI
         ServerConnection net;
         RectTransform body, page; // page : le contenu affiché, recréé à chaque changement
         Text status, me;
+        Button meButton;
+        GameObject account;       // fenêtre du nom / du compte, ouverte par-dessus
+        Text accountError;
+        InputField nameField;
         Page current = Page.Browse;
         bool waitingStart;
 
@@ -75,8 +79,14 @@ namespace GalacticTactics.UI
             UIKit.Place(divider.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -80), new Vector2(500, 24));
             var back = UISkin.Button(root, Loc.T("RETOUR"), Back, fontSize: UIMetrics.TextButton);
             UIKit.Place((RectTransform)back.transform, new Vector2(0, 1), new Vector2(76, -8), new Vector2(210, UIMetrics.MinTouch));
-            me = UISkin.Text(root, "", UIMetrics.TextMin, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleRight);
-            UIKit.Place(me.rectTransform, new Vector2(1, 1), new Vector2(-76, -26), new Vector2(460, 40));
+            // Votre nom et votre score : toucher ouvre le compte (changer de nom, supprimer le compte).
+            meButton = UIKit.NewRect(root, "Me").gameObject.AddComponent<Button>();
+            meButton.gameObject.AddComponent<Image>().color = Color.clear;
+            meButton.targetGraphic = meButton.GetComponent<Image>();
+            meButton.onClick.AddListener(() => ShowAccount(firstTime: false));
+            UIKit.Place((RectTransform)meButton.transform, new Vector2(1, 1), new Vector2(-60, -8), new Vector2(500, UIMetrics.MinTouch));
+            me = UISkin.Text(meButton.transform, "", UIMetrics.TextMin, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleRight);
+            UIKit.Stretch(me.rectTransform, 0, 0, 16, 0);
 
             body = UIKit.NewRect(root, "Body");
             UIKit.Place(body, new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(1400, 676));
@@ -120,6 +130,7 @@ namespace GalacticTactics.UI
                 if (this == null) return;
                 ShowMe();
                 Show(current);
+                if (net.NeedsName) ShowAccount(firstTime: true); // nouveau compte : on choisit d'abord son nom
             }
             catch (Exception ex)
             {
@@ -145,8 +156,10 @@ namespace GalacticTactics.UI
         void ShowMe()
         {
             var p = net.Me;
+            meButton.gameObject.SetActive(p != null);
             if (p == null) { me.text = ""; return; }
-            me.text = p.games > 0 ? Loc.F("{0}  •  {1} pts  •  {2}e", p.name, p.elo, p.rank) : Loc.F("{0}  •  {1} pts  •  non classé", p.name, p.elo);
+            if (string.IsNullOrEmpty(p.name)) { me.text = Loc.T("Choisir un nom"); return; }
+            me.text = (p.games > 0 ? Loc.F("{0}  •  {1} pts  •  {2}e", p.name, p.elo, p.rank) : Loc.F("{0}  •  {1} pts  •  non classé", p.name, p.elo));
         }
 
         void OnMessage(NetMessage m)
@@ -165,9 +178,19 @@ namespace GalacticTactics.UI
                     waitingStart = false;
                     SetStatus(Loc.T("La partie commence…"));
                     break;
+                case Protocol.Named:
+                    ShowMe();
+                    CloseAccount();
+                    break;
+                case Protocol.Deleted:
+                    CloseAccount();
+                    OnlineGame.End();
+                    app.ShowModes();
+                    break;
                 case Protocol.Error:
                     waitingStart = false;
-                    SetStatus(Loc.T(m.text));
+                    if (account != null && accountError != null) accountError.text = Loc.T(m.text);
+                    else SetStatus(Loc.T(m.text));
                     break;
             }
         }
@@ -516,6 +539,101 @@ namespace GalacticTactics.UI
             waitingStart = true;
             SetStatus(Loc.T("Lancement…"));
             net.Send(new NetMessage { t = Protocol.Start });
+        }
+
+        // ---------------- Compte ----------------
+
+        /// <summary>
+        /// Nom de commandant : visible des autres joueurs et dans le classement, unique sur le serveur.
+        /// firstTime : nouveau compte, on ne peut pas jouer sans nom (pas d'annulation) ; sinon on peut aussi supprimer le compte.
+        /// </summary>
+        void ShowAccount(bool firstTime)
+        {
+            if (!net.IsConnected) return;
+            CloseAccount();
+            var overlay = UIKit.Overlay((RectTransform)transform, new Color(0, 0, 0, 0.75f));
+            account = overlay.gameObject;
+            var panel = UISkin.Panel(overlay.transform, "Account");
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(880, firstTime ? 520 : 600));
+            var v = UIKit.VLayout(panel, 12);
+            v.padding = new RectOffset(56, 56, 34, 34);
+            v.childForceExpandHeight = false;
+            SectionTitle(panel.transform, Loc.T(firstTime ? "VOTRE NOM DE COMMANDANT" : "VOTRE COMPTE EN LIGNE"));
+            var help = UISkin.Text(panel.transform, Loc.T("Visible par les autres joueurs et dans le classement. De 3 à 16 caractères : lettres, chiffres, espaces, tirets."),
+                UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody, TextAnchor.MiddleCenter);
+            UIKit.Size(help, 64).flexibleHeight = 0;
+
+            nameField = NameField(panel.transform);
+            UIKit.Size(nameField, UIMetrics.MinTouch).flexibleHeight = 0;
+            string suggestion = net.Me != null && !string.IsNullOrEmpty(net.Me.name) ? net.Me.name
+                : Auth.AuthService.Instance != null ? Auth.AuthService.Instance.DisplayName : "";
+            nameField.text = Names.Clean(suggestion ?? "");
+            accountError = UISkin.Text(panel.transform, "", UIMetrics.TextMin, new Color(1f, 0.5f, 0.45f), UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Size(accountError, 34).flexibleHeight = 0;
+            UIKit.Size(UIKit.Spacer(panel.transform), 0).flexibleHeight = 1;
+
+            var row = UIKit.Row(panel.transform, UIMetrics.MinTouch, UIMetrics.TouchGap);
+            row.GetComponent<LayoutElement>().flexibleHeight = 0;
+            if (!firstTime)
+                UIKit.Size(UISkin.Button(row, Loc.T("ANNULER"), CloseAccount, fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
+            else
+                UIKit.Size(UISkin.Button(row, Loc.T("PLUS TARD"), () => { CloseAccount(); OnlineGame.End(); app.ShowModes(); }, fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
+            UIKit.Size(UISkin.Button(row, Loc.T("VALIDER"), SubmitName, primary: true, fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1.4f);
+
+            if (!firstTime)
+            {
+                var delete = UISkin.Button(panel.transform, Loc.T("SUPPRIMER MON COMPTE EN LIGNE"), AskDelete, fontSize: 22, wings: false);
+                UIKit.Size(delete, 64).flexibleHeight = 0;
+                delete.GetComponentInChildren<Text>().color = new Color(1f, 0.55f, 0.5f);
+            }
+        }
+
+        void SubmitName()
+        {
+            var problem = Names.Problem(nameField.text);
+            if (problem != null) { accountError.text = Loc.T(problem); return; }
+            if (net.Me != null && Names.Clean(nameField.text) == net.Me.name) { CloseAccount(); return; }
+            accountError.text = "";
+            net.SetName(nameField.text);
+        }
+
+        void AskDelete()
+        {
+            CloseAccount();
+            Confirm(Loc.T("Supprimer votre compte en ligne ? Votre nom, votre score et vos parties en cours seront effacés. Vos achats restent sur cet appareil."),
+                Loc.T("SUPPRIMER"), () =>
+                {
+                    OnlineGame.End();
+                    net.DeleteAccount();
+                });
+        }
+
+        void CloseAccount()
+        {
+            if (account != null) Destroy(account);
+            account = null;
+            accountError = null;
+        }
+
+        /// <summary>Champ du nom (le clavier de l'iPhone s'ouvre au toucher).</summary>
+        static InputField NameField(Transform parent)
+        {
+            var rt = UIKit.NewRect(parent, "Name");
+            var bg = rt.gameObject.AddComponent<Image>();
+            bg.sprite = UISkin.Sprite("btn_normal");
+            bg.type = Image.Type.Sliced;
+            var field = rt.gameObject.AddComponent<InputField>();
+            field.targetGraphic = bg;
+            var text = UISkin.Text(rt, "", 34, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleCenter);
+            UIKit.Stretch(text.rectTransform, 24, 6, 24, 6);
+            text.supportRichText = false;
+            var hint = UISkin.Text(rt, Loc.T("Votre nom"), 30, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter);
+            UIKit.Stretch(hint.rectTransform, 24, 6, 24, 6);
+            field.textComponent = text;
+            field.placeholder = hint;
+            field.characterLimit = Protocol.NameLength;
+            field.lineType = InputField.LineType.SingleLine;
+            return field;
         }
 
         // ---------------- Outils ----------------

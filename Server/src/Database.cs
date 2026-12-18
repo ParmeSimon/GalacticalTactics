@@ -38,8 +38,19 @@ public sealed class Database
                 placement INTEGER NOT NULL DEFAULT 0, elo_before INTEGER NOT NULL DEFAULT 0, elo_after INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (game, player));
             CREATE INDEX IF NOT EXISTS seats_player ON seats (player);
+            CREATE TABLE IF NOT EXISTS sessions (
+                hash TEXT PRIMARY KEY, player TEXT NOT NULL, created TEXT NOT NULL, seen TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS sessions_player ON sessions (player);
             """);
+        // Bases d'avant les noms uniques : la colonne de la clé du nom (voir Names.Key).
+        try { Exec(db, "ALTER TABLE players ADD COLUMN name_key TEXT NOT NULL DEFAULT ''"); }
+        catch (SqliteException) { } // déjà là
+        Exec(db, "CREATE UNIQUE INDEX IF NOT EXISTS players_name ON players (name_key) WHERE name_key <> ''");
+        Exec(db, "DELETE FROM sessions WHERE seen < $old", ("$old", DateTime.UtcNow.AddDays(-SessionDays).ToString("o")));
     }
+
+    /// <summary>Une session inutilisée pendant ce nombre de jours expire : le jeu se reconnecte alors avec Apple.</summary>
+    public const int SessionDays = 180;
 
     SqliteConnection Open()
     {
@@ -62,16 +73,87 @@ public sealed class Database
 
     // ---------------- Commandants ----------------
 
-    /// <summary>Crée le commandant à sa première connexion, sinon met à jour son nom.</summary>
-    public PlayerInfo Touch(string id, string name)
+    /// <summary>Crée le commandant à sa première connexion (sans nom : le jeu le lui fait choisir), sinon note sa venue.</summary>
+    public PlayerInfo Create(string id)
     {
         using var db = Open();
         Exec(db, """
-            INSERT INTO players (id, name, elo, created, seen) VALUES ($id, $name, $elo, $now, $now)
-            ON CONFLICT (id) DO UPDATE SET name = $name, seen = $now
-            """, ("$id", id), ("$name", name), ("$elo", Protocol.StartElo), ("$now", Now));
+            INSERT INTO players (id, name, elo, created, seen) VALUES ($id, '', $elo, $now, $now)
+            ON CONFLICT (id) DO UPDATE SET seen = $now
+            """, ("$id", id), ("$elo", Protocol.StartElo), ("$now", Now));
         return Player(db, id);
     }
+
+    /// <summary>Crée le commandant avec ce nom (tests et faux commandants).</summary>
+    public PlayerInfo Touch(string id, string name)
+    {
+        Create(id);
+        Rename(id, name);
+        return Player(id);
+    }
+
+    /// <summary>Donne ce nom au commandant. Faux si un autre commandant porte déjà ce nom (même clé, voir Names.Key).</summary>
+    public bool Rename(string id, string name)
+    {
+        using var db = Open();
+        try
+        {
+            Exec(db, "UPDATE players SET name = $name, name_key = $key WHERE id = $id",
+                ("$id", id), ("$name", Names.Clean(name)), ("$key", Names.Key(name)));
+            return true;
+        }
+        catch (SqliteException e) when (e.SqliteErrorCode == 19) { return false; } // contrainte d'unicité
+    }
+
+    /// <summary>
+    /// Suppression du compte en ligne (demandée depuis le jeu) : le commandant, son score et ses sessions disparaissent ;
+    /// dans les parties déjà jouées, son nom est remplacé.
+    /// </summary>
+    public void DeleteAccount(string id)
+    {
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        Exec(db, "DELETE FROM sessions WHERE player = $id", ("$id", id));
+        Exec(db, "DELETE FROM players WHERE id = $id", ("$id", id));
+        Exec(db, "UPDATE seats SET name = 'Commandant disparu' WHERE player = $id", ("$id", id));
+        tx.Commit();
+    }
+
+    // ---------------- Sessions ----------------
+
+    /// <summary>Nouvelle session pour ce commandant : le secret à rendre au jeu (seule son empreinte est gardée).</summary>
+    public string NewSession(string player)
+    {
+        var secret = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        using var db = Open();
+        Exec(db, "INSERT INTO sessions (hash, player, created, seen) VALUES ($h, $p, $now, $now)",
+            ("$h", Hash(secret)), ("$p", player), ("$now", Now));
+        return secret;
+    }
+
+    /// <summary>Le commandant de cette session, ou null si elle n'existe pas (ou plus).</summary>
+    public string SessionPlayer(string secret)
+    {
+        if (string.IsNullOrEmpty(secret) || secret.Length > 100) return null;
+        using var db = Open();
+        var hash = Hash(secret);
+        var player = Command(db, "SELECT player FROM sessions WHERE hash = $h AND seen >= $old",
+            ("$h", hash), ("$old", DateTime.UtcNow.AddDays(-SessionDays).ToString("o"))).ExecuteScalar() as string;
+        if (player != null) Exec(db, "UPDATE sessions SET seen = $now WHERE hash = $h", ("$h", hash), ("$now", Now));
+        return player;
+    }
+
+    /// <summary>Déconnexion : la session ne sert plus.</summary>
+    public void EndSession(string secret)
+    {
+        if (string.IsNullOrEmpty(secret)) return;
+        using var db = Open();
+        Exec(db, "DELETE FROM sessions WHERE hash = $h", ("$h", Hash(secret)));
+    }
+
+    static string Hash(string secret) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret)));
 
     public PlayerInfo Player(string id)
     {
@@ -94,7 +176,7 @@ public sealed class Database
     public List<RankRow> Top(int count)
     {
         using var db = Open();
-        using var r = Command(db, "SELECT name, elo, games, wins FROM players WHERE games > 0 ORDER BY elo DESC, wins DESC LIMIT $n", ("$n", count)).ExecuteReader();
+        using var r = Command(db, "SELECT name, elo, games, wins FROM players WHERE games > 0 AND name <> '' ORDER BY elo DESC, wins DESC LIMIT $n", ("$n", count)).ExecuteReader();
         var rows = new List<RankRow>();
         while (r.Read()) rows.Add(new RankRow { rank = rows.Count + 1, name = r.GetString(0), elo = r.GetInt32(1), games = r.GetInt32(2), wins = r.GetInt32(3) });
         return rows;
@@ -192,10 +274,14 @@ public sealed class Database
         using var db = Open();
         using var tx = db.BeginTransaction();
         foreach (var p in fakes)
-            Exec(db, """
-                INSERT INTO players (id, name, elo, games, wins, created, seen) VALUES ($id, $name, $elo, $games, $wins, $now, $now)
-                ON CONFLICT (id) DO NOTHING
-                """, ("$id", p.id), ("$name", p.name), ("$elo", p.elo), ("$games", p.games), ("$wins", p.wins), ("$now", Now));
+            try
+            {
+                Exec(db, """
+                INSERT INTO players (id, name, name_key, elo, games, wins, created, seen) VALUES ($id, $name, $key, $elo, $games, $wins, $now, $now)
+                ON CONFLICT (id) DO UPDATE SET name_key = $key
+                """, ("$id", p.id), ("$name", p.name), ("$key", Names.Key(p.name)), ("$elo", p.elo), ("$games", p.games), ("$wins", p.wins), ("$now", Now));
+            }
+            catch (SqliteException e) when (e.SqliteErrorCode == 19) { } // nom déjà pris par un vrai commandant
         tx.Commit();
     }
 

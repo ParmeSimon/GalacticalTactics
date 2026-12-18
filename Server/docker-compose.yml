@@ -8,7 +8,8 @@ services:
       dockerfile: Server/Dockerfile
     restart: unless-stopped
     environment:
-      - GT_UNITY_PROJECT_ID=${GT_UNITY_PROJECT_ID:-}
+      - GT_APPLE_BUNDLE_ID=${GT_APPLE_BUNDLE_ID:-com.galacticaltactics.game}
+      - GT_FAKES=${GT_FAKES:-0}
     volumes:
       - game-data:/data
   caddy:

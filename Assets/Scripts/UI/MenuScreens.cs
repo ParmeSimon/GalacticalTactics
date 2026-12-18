@@ -70,7 +70,13 @@ namespace GalacticTactics.UI
             ShopScreen.HubPanel(screen, app);
 
             // En haut à droite : le compte Apple connecté et le titre équipé (l'identité du joueur pour le multijoueur).
-            if (signedIn) PlayerBadge(screen, string.IsNullOrEmpty(auth.DisplayName) ? Loc.T("Commandant") : auth.DisplayName);
+            // Le nom de commandant choisi pour le jeu en ligne, sinon le prénom du compte Apple.
+            if (signedIn)
+            {
+                string shown = Net.ServerConnection.KnownName;
+                if (string.IsNullOrEmpty(shown)) shown = string.IsNullOrEmpty(auth.DisplayName) ? Loc.T("Commandant") : auth.DisplayName;
+                PlayerBadge(screen, shown);
+            }
             return screen.gameObject;
         }
 

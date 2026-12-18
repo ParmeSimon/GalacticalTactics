@@ -21,9 +21,16 @@ public sealed class Connection : IClient
     readonly Channel<(bool binary, byte[] data)> outbox = Channel.CreateUnbounded<(bool, byte[])>(new UnboundedChannelOptions { SingleReader = true });
     readonly CancellationTokenSource closing = new();
     int pendingSnapshots;
+    Task writer = Task.CompletedTask;
 
     public string PlayerId { get; private set; }
     public string Name { get; private set; }
+    public string Session { get; private set; }
+    /// <summary>Session envoyée par le jeu ou créée pour lui : celle que « signout » efface.</summary>
+    public string SessionSecret => Session ?? sentSession;
+    string sentSession;
+
+    public void Rename(string name) => Name = name;
     public IReadOnlyCollection<string> Races { get; private set; } = Array.Empty<string>();
 
     public Connection(WebSocket socket, Hub hub, Auth auth, Database db)
@@ -46,12 +53,21 @@ public sealed class Connection : IClient
         outbox.Writer.TryWrite((true, data));
     }
 
-    public void Close() => closing.Cancel();
+    /// <summary>Ferme après avoir laissé partir les messages déjà en file (refus, « deleted »…).</summary>
+    public void Close()
+    {
+        outbox.Writer.TryComplete();
+        _ = Task.Run(async () =>
+        {
+            await Task.WhenAny(writer, Task.Delay(2000));
+            closing.Cancel();
+        });
+    }
 
     public async Task Run(CancellationToken stop)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stop, closing.Token);
-        var writer = Task.Run(() => Write(linked.Token));
+        writer = Task.Run(() => Write(linked.Token));
         try
         {
             var hello = await Receive(linked.Token, TimeSpan.FromSeconds(15));
@@ -89,13 +105,19 @@ public sealed class Connection : IClient
     {
         if (hello.t != Protocol.Hello) return Refuse("Connexion refusée.");
         if (hello.version != Protocol.Version) return Refuse("Mettez le jeu à jour pour jouer en ligne.");
-        var id = await auth.PlayerId(hello.token);
-        if (id == null) return Refuse("Identification impossible : reconnectez-vous.");
-        PlayerId = id;
-        Name = CleanName(hello.name);
+        var who = await auth.Identify(hello.token);
+        if (who.Expired)
+        {
+            Send(new NetMessage { t = Protocol.Error, n = Protocol.SessionExpired, text = "Session expirée : reconnectez-vous." });
+            return false;
+        }
+        if (who.PlayerId == null) return Refuse("Identification impossible : reconnectez-vous.");
+        PlayerId = who.PlayerId;
+        Session = who.Session;
+        if (who.Session == null) sentSession = hello.token[Protocol.SessionPrefix.Length..];
+        Name = db.Player(PlayerId)?.name ?? ""; // vide : le jeu fait choisir un nom avant de jouer
         Races = (hello.races ?? new List<string>()).Where(r => r != null).Distinct().Take(16).ToArray();
-        db.Touch(PlayerId, Name);
-        Console.WriteLine($"Connexion : {Name} ({PlayerId}).");
+        Console.WriteLine($"Connexion : {(Name.Length > 0 ? Name : "(sans nom)")} ({PlayerId}).");
         return true;
     }
 
@@ -103,13 +125,6 @@ public sealed class Connection : IClient
     {
         Send(new NetMessage { t = Protocol.Error, text = text });
         return false;
-    }
-
-    static string CleanName(string name)
-    {
-        var clean = new string((name ?? "").Where(c => !char.IsControl(c) && c != '<' && c != '>').ToArray()).Trim();
-        if (clean.Length > Protocol.NameLength) clean = clean[..Protocol.NameLength].Trim();
-        return clean.Length == 0 ? "Commandant" : clean;
     }
 
     /// <summary>Prochain message texte ; null si la connexion se ferme (ou rien avant le délai).</summary>
@@ -149,6 +164,6 @@ public sealed class Connection : IClient
     async Task Flush()
     {
         outbox.Writer.TryComplete();
-        await Task.WhenAny(outbox.Reader.Completion, Task.Delay(2000));
+        await Task.WhenAny(writer, Task.Delay(2000)); // le dernier message est parti (pas seulement sorti de la file)
     }
 }

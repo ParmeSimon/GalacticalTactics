@@ -113,6 +113,27 @@
     { "fr": "PEUPLE", "en": "PEOPLE", "ko": "종족" },
     { "fr": "ELO", "en": "ELO", "ko": "ELO" },
     { "fr": "Place libre — IA", "en": "Free seat — AI", "ko": "빈 자리 — AI" },
-    { "fr": "(vous)", "en": "(you)", "ko": "(나)" }
+    { "fr": "(vous)", "en": "(you)", "ko": "(나)" },
+    { "fr": "Choisir un nom", "en": "Choose a name", "ko": "이름 정하기" },
+    { "fr": "VOTRE NOM DE COMMANDANT", "en": "YOUR COMMANDER NAME", "ko": "사령관 이름" },
+    { "fr": "VOTRE COMPTE EN LIGNE", "en": "YOUR ONLINE ACCOUNT", "ko": "온라인 계정" },
+    { "fr": "Visible par les autres joueurs et dans le classement. De 3 à 16 caractères : lettres, chiffres, espaces, tirets.", "en": "Shown to other players and in the ranking. 3 to 16 characters: letters, digits, spaces, dashes.", "ko": "다른 플레이어와 순위표에 표시됩니다. 3~16자: 문자, 숫자, 공백, 하이픈." },
+    { "fr": "PLUS TARD", "en": "LATER", "ko": "나중에" },
+    { "fr": "VALIDER", "en": "CONFIRM", "ko": "확인" },
+    { "fr": "SUPPRIMER MON COMPTE EN LIGNE", "en": "DELETE MY ONLINE ACCOUNT", "ko": "온라인 계정 삭제" },
+    { "fr": "Supprimer votre compte en ligne ? Votre nom, votre score et vos parties en cours seront effacés. Vos achats restent sur cet appareil.", "en": "Delete your online account? Your name, score and ongoing games will be erased. Your purchases stay on this device.", "ko": "온라인 계정을 삭제할까요? 이름, 점수, 진행 중인 게임이 지워집니다. 구매 내역은 이 기기에 남습니다." },
+    { "fr": "Votre nom", "en": "Your name", "ko": "이름" },
+    { "fr": "Connectez-vous avec Apple pour jouer en ligne.", "en": "Sign in with Apple to play online.", "ko": "온라인으로 플레이하려면 Apple로 로그인하세요." },
+    { "fr": "Identification Apple impossible. Réessayez.", "en": "Apple sign-in failed. Try again.", "ko": "Apple 인증에 실패했습니다. 다시 시도하세요." },
+    { "fr": "Identification impossible sur cet appareil.", "en": "Sign-in is not possible on this device.", "ko": "이 기기에서는 인증할 수 없습니다." },
+    { "fr": "Connexion perdue.", "en": "Connection lost.", "ko": "연결이 끊어졌습니다." },
+    { "fr": "Le nom doit faire au moins 3 caractères.", "en": "The name must be at least 3 characters long.", "ko": "이름은 3자 이상이어야 합니다." },
+    { "fr": "Le nom doit faire au plus 16 caractères.", "en": "The name must be at most 16 characters long.", "ko": "이름은 16자 이하여야 합니다." },
+    { "fr": "Lettres, chiffres, espaces, tirets et points seulement.", "en": "Letters, digits, spaces, dashes and dots only.", "ko": "문자, 숫자, 공백, 하이픈, 마침표만 사용할 수 있습니다." },
+    { "fr": "Le nom doit contenir au moins 2 lettres.", "en": "The name must contain at least 2 letters.", "ko": "이름에는 문자가 2개 이상 있어야 합니다." },
+    { "fr": "Ce nom n'est pas autorisé.", "en": "This name is not allowed.", "ko": "사용할 수 없는 이름입니다." },
+    { "fr": "Choisissez d'abord votre nom de commandant.", "en": "Choose your commander name first.", "ko": "먼저 사령관 이름을 정하세요." },
+    { "fr": "Ce nom est déjà pris.", "en": "This name is already taken.", "ko": "이미 사용 중인 이름입니다." },
+    { "fr": "Session expirée : reconnectez-vous.", "en": "Session expired: please sign in again.", "ko": "세션이 만료되었습니다. 다시 로그인하세요." }
   ]
 }

@@ -9,19 +9,18 @@ using System.Threading;
 using System.Threading.Tasks;
 using GalacticTactics.Auth;
 using GalacticTactics.Core;
-using Unity.Services.Authentication;
-using Unity.Services.Core;
 using UnityEngine;
-using PlayerInfo = GalacticTactics.Core.PlayerInfo;
 
 namespace GalacticTactics.Net
 {
     /// <summary>
     /// Connexion au serveur des parties en ligne (dossier Server/ du dépôt) : une WebSocket, des messages JSON
     /// (NetMessage) et, une fois la partie lancée, son état compressé chaque seconde (trames binaires).
-    /// Le joueur est identifié par Unity Authentication (compte anonyme, un profil par compte Apple sur l'appareil) :
-    /// le serveur vérifie son jeton. Sans services Unity (éditeur non lié à Unity Cloud), un identifiant de
-    /// développement est envoyé à la place : seul un serveur lancé avec GT_DEV=1 l'accepte.
+    /// Identification : le compte en ligne est le compte Apple. À la première connexion (ou sur un nouvel appareil), le jeu
+    /// envoie le jeton d'identité d'Apple, que le serveur vérifie ; le serveur rend une session, gardée sur l'appareil
+    /// (une par compte Apple) et envoyée ensuite. Session expirée : on repasse par Apple, une fois.
+    /// Hors iPhone (éditeur, Windows), un identifiant de développement : seul un serveur lancé avec GT_DEV=1 l'accepte.
+    /// Le nom de commandant est choisi dans le jeu et gardé par le serveur (unique) : voir NeedsName et SetName.
     /// L'adresse du serveur est dans Resources/server_url.txt.
     /// Tout se passe sur le fil principal (les « await » y reviennent) : les écrans peuvent réagir directement.
     /// </summary>
@@ -64,26 +63,27 @@ namespace GalacticTactics.Net
             return Instance;
         }
 
+        /// <summary>
+        /// Adresse du serveur : celle de Resources/server_url.txt (le serveur en ligne). Dans l'éditeur, le serveur local
+        /// (Server/, lancé avec GT_DEV=1) : le serveur en ligne n'accepte que les comptes Apple, absents de l'éditeur.
+        /// </summary>
         public static string Url
         {
             get
             {
+                if (Application.isEditor) return "ws://localhost:8080/ws";
                 var file = Resources.Load<TextAsset>("server_url");
                 var url = file != null ? file.text.Trim() : "";
                 return string.IsNullOrEmpty(url) ? "ws://localhost:8080/ws" : url;
             }
         }
 
-        /// <summary>Nom affiché aux autres : celui du compte Apple, sinon « Commandant ».</summary>
-        public static string MyName
-        {
-            get
-            {
-                string n = AuthService.Instance != null ? AuthService.Instance.DisplayName : null;
-                n = string.IsNullOrWhiteSpace(n) ? Loc.T("Commandant") : n.Trim();
-                return n.Length > Protocol.NameLength ? n.Substring(0, Protocol.NameLength) : n;
-            }
-        }
+        /// <summary>Le compte n'a pas encore de nom de commandant : il faut le choisir avant de jouer (SetName).</summary>
+        public bool NeedsName => Me != null && string.IsNullOrEmpty(Me.name);
+
+        /// <summary>Dernier nom de commandant connu (affiché à l'accueil, même hors connexion).</summary>
+        public static string KnownName => PlayerPrefs.GetString(NameKey, "");
+        const string NameKey = "mp.name";
 
         // ---------------- Connexion ----------------
 
@@ -91,8 +91,22 @@ namespace GalacticTactics.Net
         public async Task ConnectAsync()
         {
             if (IsConnected) return;
+            var answer = await Open(await TokenAsync());
+            if (answer.t == Protocol.Error && answer.n == Protocol.SessionExpired)
+            {
+                Session = null; // session effacée ou trop ancienne : on repasse par Apple
+                answer = await Open(await TokenAsync());
+            }
+            if (answer.t != Protocol.Welcome) { Close(); throw new Exception(Loc.T(answer.text ?? "Connexion refusée.")); }
+            if (!string.IsNullOrEmpty(answer.token)) Session = answer.token;
+            Me = answer.me;
+            RememberName();
+        }
+
+        /// <summary>Ouvre la connexion et envoie hello ; la réponse du serveur (welcome ou error).</summary>
+        async Task<NetMessage> Open(string token)
+        {
             Close();
-            string token = await TokenAsync();
             closing = false;
             stop = new CancellationTokenSource();
             socket = new ClientWebSocket();
@@ -111,47 +125,54 @@ namespace GalacticTactics.Net
             _ = ReceiveLoop(socket, stop.Token);
             Send(new NetMessage
             {
-                t = Protocol.Hello, token = token, name = MyName, version = Protocol.Version,
+                t = Protocol.Hello, token = token, version = Protocol.Version,
                 races = new List<string>(Profile.Data.races),
             });
             var done = await Task.WhenAny(welcome.Task, Task.Delay(TimeSpan.FromSeconds(ConnectSeconds)));
             if (done != welcome.Task) { Close(); throw new Exception(Loc.T("Le serveur ne répond pas.")); }
-            var answer = welcome.Task.Result;
-            if (answer.t != Protocol.Welcome) { Close(); throw new Exception(Loc.T(answer.text ?? "Connexion refusée.")); }
-            Me = answer.me;
+            return welcome.Task.Result;
         }
 
-        /// <summary>Jeton Unity Authentication ; à défaut (éditeur sans services), un identifiant de développement.</summary>
+        /// <summary>Le jeton à envoyer : la session gardée, sinon le jeton d'identité d'Apple, sinon (hors iPhone) un identifiant de développement.</summary>
         static async Task<string> TokenAsync()
         {
-            try
+            if (!string.IsNullOrEmpty(Session)) return Protocol.SessionPrefix + Session;
+            var auth = AuthService.Instance;
+            if (auth != null && auth.IsAppleAvailable)
             {
-                if (UnityServices.State != ServicesInitializationState.Initialized)
-                {
-                    var options = new InitializationOptions();
-                    string profile = AuthProfile();
-                    if (profile != null) options.SetProfile(profile);
-                    await UnityServices.InitializeAsync(options);
-                }
-                if (!AuthenticationService.Instance.IsSignedIn) await AuthenticationService.Instance.SignInAnonymouslyAsync();
-                return AuthenticationService.Instance.AccessToken;
+                if (!auth.IsSignedIn) throw new Exception(Loc.T("Connectez-vous avec Apple pour jouer en ligne."));
+                var source = new TaskCompletionSource<string>();
+                auth.IdentityToken(token => source.TrySetResult(token));
+                var apple = await source.Task;
+                if (string.IsNullOrEmpty(apple)) throw new Exception(Loc.T("Identification Apple impossible. Réessayez."));
+                return Protocol.ApplePrefix + apple;
             }
-            catch (Exception e)
+            if (Application.isEditor || Debug.isDebugBuild || !Application.isMobilePlatform) return Protocol.DevPrefix + DevId();
+            throw new Exception(Loc.T("Identification impossible sur cet appareil."));
+        }
+
+        /// <summary>Session du serveur, une par compte Apple sur cet appareil (deux comptes = deux commandants).</summary>
+        static string Session
+        {
+            get => PlayerPrefs.GetString(SessionKey, "");
+            set
             {
-                Debug.LogWarning($"Unity Authentication indisponible : {e.Message}");
-                if (Application.isEditor || Debug.isDebugBuild) return "dev:" + DevId();
-                throw new Exception(Loc.T("Identification impossible auprès des services en ligne."));
+                if (string.IsNullOrEmpty(value)) PlayerPrefs.DeleteKey(SessionKey);
+                else PlayerPrefs.SetString(SessionKey, value);
+                PlayerPrefs.Save();
             }
         }
 
-        /// <summary>Un profil par compte Apple : deux comptes sur le même appareil sont deux commandants différents.</summary>
-        static string AuthProfile()
+        static string SessionKey
         {
-            string user = AuthService.Instance != null ? AuthService.Instance.UserId : null;
-            if (string.IsNullOrEmpty(user)) return null;
-            using var sha = SHA1.Create();
-            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(user));
-            return "p" + BitConverter.ToString(hash, 0, 10).Replace("-", "").ToLowerInvariant(); // 21 caractères, [a-z0-9]
+            get
+            {
+                string user = AuthService.Instance != null ? AuthService.Instance.UserId : null;
+                if (string.IsNullOrEmpty(user)) return "mp.session";
+                using var sha = SHA1.Create();
+                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(user));
+                return "mp.session." + BitConverter.ToString(hash, 0, 8).Replace("-", "").ToLowerInvariant();
+            }
         }
 
         static string DevId()
@@ -163,6 +184,37 @@ namespace GalacticTactics.Net
                 PlayerPrefs.SetString("mp.devId", id);
             }
             return id;
+        }
+
+        void RememberName()
+        {
+            if (Me == null || string.IsNullOrEmpty(Me.name)) return;
+            PlayerPrefs.SetString(NameKey, Me.name);
+            PlayerPrefs.Save();
+        }
+
+        // ---------------- Compte ----------------
+
+        /// <summary>Choisit ou change le nom de commandant (réponse : named, ou error si refusé).</summary>
+        public void SetName(string name) => Send(new NetMessage { t = Protocol.SetName, name = Names.Clean(name) });
+
+        /// <summary>Supprime le compte en ligne (nom, score, parties) : la réponse « deleted » arrive puis la connexion se ferme.</summary>
+        public void DeleteAccount() => Send(new NetMessage { t = Protocol.DeleteAccount });
+
+        /// <summary>
+        /// Déconnexion du compte Apple (appelé avant que l'identifiant soit effacé) : la session de cet appareil est oubliée,
+        /// ici et sur le serveur.
+        /// </summary>
+        public static void ForgetAccount()
+        {
+            if (Instance != null && Instance.IsConnected)
+            {
+                Instance.Send(new NetMessage { t = Protocol.SignOut });
+                Instance.closing = true; // le serveur ferme la connexion : pas de message « connexion perdue »
+            }
+            Session = null;
+            PlayerPrefs.DeleteKey(NameKey);
+            PlayerPrefs.Save();
         }
 
         /// <summary>Déconnexion volontaire (pas d'événement Lost).</summary>
@@ -255,6 +307,17 @@ namespace GalacticTactics.Net
             }
             if (m.t == Protocol.Board && m.me != null && !string.IsNullOrEmpty(m.me.id)) Me = m.me;
             if (m.t == Protocol.Welcome && m.me != null) Me = m.me;
+            if (m.t == Protocol.Named && m.me != null)
+            {
+                Me = m.me;
+                RememberName();
+            }
+            if (m.t == Protocol.Deleted)
+            {
+                Session = null;
+                PlayerPrefs.DeleteKey(NameKey);
+                closing = true; // le serveur ferme la connexion : ce n'est pas une perte
+            }
             if (m.t == Protocol.Lobby) Room = m.room;
             if (m.t == Protocol.Start) Room = null;
             try { Message?.Invoke(m); }

@@ -12,7 +12,7 @@ namespace GalacticTactics.Core
     public static class Protocol
     {
         /// <summary>À augmenter à chaque changement incompatible : le serveur refuse les jeux trop anciens.</summary>
-        public const int Version = 1;
+        public const int Version = 2;
 
         /// <summary>Secondes réelles entre deux instantanés de la partie.</summary>
         public const float SnapshotSeconds = 1f;
@@ -20,15 +20,26 @@ namespace GalacticTactics.Core
         /// <summary>Score Elo d'un nouveau commandant.</summary>
         public const int StartElo = 1200;
 
-        public const int NameLength = 20;
+        /// <summary>Nom de commandant : de 3 à 16 caractères, unique sur le serveur (voir Names).</summary>
+        public const int NameMin = 3, NameLength = 16;
+
+        /// <summary>
+        /// Préfixes du jeton envoyé dans hello : session (rendue par le serveur à la première connexion, gardée par le jeu),
+        /// apple (jeton d'identité de « Se connecter avec Apple », vérifié par le serveur), dev (serveur GT_DEV=1 seulement).
+        /// </summary>
+        public const string SessionPrefix = "session:", ApplePrefix = "apple:", DevPrefix = "dev:";
+
+        /// <summary>Code d'erreur (champ n) : la session n'est plus valable, il faut se reconnecter avec Apple.</summary>
+        public const int SessionExpired = 401;
 
         // Jeu → serveur
         public const string Hello = "hello", List = "list", Create = "create", Join = "join", Race = "race", Leave = "leave",
-            Start = "start", Command = "cmd", MyGames = "mygames", Resume = "resume", Leaderboard = "board", Ping = "ping";
+            Start = "start", Command = "cmd", MyGames = "mygames", Resume = "resume", Leaderboard = "board", Ping = "ping",
+            SetName = "setname", DeleteAccount = "deleteaccount", SignOut = "signout";
 
         // Serveur → jeu (Start sert aussi : la partie commence, l'instantané suit)
         public const string Welcome = "welcome", Rooms = "rooms", Lobby = "lobby", Games = "games", Board = "board",
-            Pong = "pong", Error = "error", Info = "info", Ended = "ended", Presence = "presence";
+            Pong = "pong", Error = "error", Info = "info", Ended = "ended", Presence = "presence", Named = "named", Deleted = "deleted";
     }
 
     [Serializable]
@@ -36,7 +47,7 @@ namespace GalacticTactics.Core
     {
         public string t;
 
-        // Identification
+        // Identification (welcome rend dans token la session à garder)
         public string token, name;
         public int version;
         public List<string> races = new();   // races débloquées par ce joueur (boutique)

@@ -107,8 +107,7 @@ namespace GalacticTactics.Auth
                         // Le nom n'est fourni qu'à la toute première connexion : on le garde s'il arrive.
                         string name = c.FullName?.GivenName;
                         Store(c.User, string.IsNullOrEmpty(name) ? DisplayName : name);
-                        if (c.IdentityToken != null)
-                            LastIdentityToken = Encoding.UTF8.GetString(c.IdentityToken);
+                        KeepToken(c);
                         done(true, null);
                     }
                     else done(false, Loc.T("Réponse d'Apple inattendue."));
@@ -120,13 +119,46 @@ namespace GalacticTactics.Auth
                 });
         }
 
-        /// <summary>
-        /// Jeton d'identité de la dernière connexion (à envoyer à un serveur pour la sauvegarde en ligne, plus tard).
-        /// </summary>
+        /// <summary>Jeton d'identité de la dernière connexion Apple : le serveur en ligne le vérifie (il vit 10 minutes).</summary>
         public string LastIdentityToken { get; private set; }
+        float tokenAt = -1000;
+
+        void KeepToken(IAppleIDCredential c)
+        {
+            if (c.IdentityToken == null) return;
+            LastIdentityToken = Encoding.UTF8.GetString(c.IdentityToken);
+            tokenAt = Time.realtimeSinceStartup;
+        }
+
+        /// <summary>
+        /// Un jeton d'identité Apple récent, pour ouvrir un compte en ligne (ou y revenir sur un autre appareil).
+        /// Sans jeton récent, demande à Apple une connexion rapide (le compte déjà autorisé, sans rien ressaisir).
+        /// done(null) si Apple n'est pas disponible ou refuse.
+        /// </summary>
+        public void IdentityToken(Action<string> done)
+        {
+            if (LastIdentityToken != null && Time.realtimeSinceStartup - tokenAt < 8 * 60) { done(LastIdentityToken); return; }
+            if (apple == null) { done(null); return; }
+            apple.QuickLogin(new AppleAuthQuickLoginArgs(),
+                credential =>
+                {
+                    if (credential is IAppleIDCredential c)
+                    {
+                        KeepToken(c);
+                        if (c.User != UserId) Store(c.User, DisplayName); // autre compte choisi dans la fenêtre d'Apple
+                    }
+                    done(LastIdentityToken);
+                },
+                error =>
+                {
+                    Debug.LogWarning($"Connexion rapide Apple impossible : {error.GetAuthorizationErrorCode()}");
+                    done(null);
+                });
+        }
 
         public void SignOut()
         {
+            GalacticTactics.Net.ServerConnection.ForgetAccount(); // avant d'effacer l'identifiant : la session en dépend
             ClearLocal();
             SignedOut?.Invoke();
         }
@@ -140,6 +172,7 @@ namespace GalacticTactics.Auth
 
         void ClearLocal()
         {
+            LastIdentityToken = null;
             PlayerPrefs.DeleteKey(UserIdKey);
             PlayerPrefs.DeleteKey(NameKey);
             PlayerPrefs.Save();

@@ -8,8 +8,11 @@ namespace GalacticTactics.Server.Tests;
 sealed class FakeClient : IClient
 {
     public string PlayerId { get; init; }
-    public string Name { get; init; }
+    public string Name { get; set; }
     public IReadOnlyCollection<string> Races { get; init; } = Array.Empty<string>();
+    public string Session { get; init; }
+    public string SessionSecret => Session;
+    public void Rename(string name) => Name = name;
     public readonly List<NetMessage> Received = new();
     public readonly List<byte[]> Snapshots = new();
     public bool Closed;
@@ -66,6 +69,71 @@ public class ServerTests
         Send(b, new NetMessage { t = Protocol.Join, code = code, raceId = "kraal" });
         Send(a, new NetMessage { t = Protocol.Start });
         return (a, b, hub.Rooms.Values.Single());
+    }
+
+    // ---------------- Comptes ----------------
+
+    [Test]
+    public async Task Comptes_SessionsEtJetons()
+    {
+        var auth = new Auth(dev: true, "com.galacticaltactics.game", db);
+        var first = await auth.Identify(Protocol.DevPrefix + "abc");
+        Assert.AreEqual("dev-abc", first.PlayerId);
+        Assert.IsNotNull(first.Session, "une session est rendue au jeu");
+
+        var again = await auth.Identify(Protocol.SessionPrefix + first.Session);
+        Assert.AreEqual("dev-abc", again.PlayerId, "la session suffit ensuite");
+        Assert.IsNull(again.Session);
+
+        var bad = await auth.Identify(Protocol.SessionPrefix + "inconnue");
+        Assert.IsNull(bad.PlayerId);
+        Assert.IsTrue(bad.Expired, "le jeu doit se reconnecter avec Apple");
+
+        db.EndSession(first.Session);
+        Assert.IsTrue((await auth.Identify(Protocol.SessionPrefix + first.Session)).Expired, "déconnexion");
+
+        Assert.IsNull((await auth.Identify(Protocol.ApplePrefix + "pas.un.jeton")).PlayerId, "jeton Apple invalide");
+        Assert.IsNull((await new Auth(dev: false, "x", db).Identify(Protocol.DevPrefix + "abc")).PlayerId, "dev refusé en production");
+    }
+
+    [Test]
+    public void Comptes_NomObligatoireEtUnique()
+    {
+        var a = Connect("a");
+        db.Create("b");
+        var b = new FakeClient { PlayerId = "b", Name = "" };
+        hub.Post(() => hub.Connected(b));
+        hub.Step(0);
+        Assert.AreEqual("", b.Last(Protocol.Welcome).me.name, "nouveau compte : pas de nom");
+
+        Send(b, new NetMessage { t = Protocol.Create, map = (int)MapSize.Duel });
+        Assert.IsNull(b.Last(Protocol.Lobby), "pas de partie sans nom");
+
+        Send(b, new NetMessage { t = Protocol.SetName, name = "x" });
+        Assert.IsNotNull(b.Last(Protocol.Error));
+        Send(b, new NetMessage { t = Protocol.SetName, name = "cdt-A" }); // même clé que « Cdt a »
+        Assert.AreEqual("Ce nom est déjà pris.", b.Last(Protocol.Error).text);
+
+        Send(b, new NetMessage { t = Protocol.SetName, name = "  Nova   Rider " });
+        Assert.AreEqual("Nova Rider", b.Last(Protocol.Named).me.name);
+        Assert.AreEqual("Nova Rider", b.Name);
+        Send(b, new NetMessage { t = Protocol.Create, map = (int)MapSize.Duel });
+        Assert.IsNotNull(b.Last(Protocol.Lobby));
+        Assert.IsNull(Names.Problem("Amiral Kessan"));
+        Assert.IsNotNull(Names.Problem("Admin du jeu"));
+        Assert.IsNotNull(Names.Problem("<b>gras</b>"));
+    }
+
+    [Test]
+    public void Comptes_Suppression()
+    {
+        var a = Connect("a");
+        Send(a, new NetMessage { t = Protocol.Create, map = (int)MapSize.Duel });
+        Send(a, new NetMessage { t = Protocol.DeleteAccount });
+        Assert.IsNotNull(a.Last(Protocol.Deleted));
+        Assert.IsTrue(a.Closed);
+        Assert.IsNull(db.Player("a"));
+        Assert.IsEmpty(hub.Rooms, "son salon disparaît");
     }
 
     // ---------------- Données de test ----------------

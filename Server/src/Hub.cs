@@ -11,6 +11,11 @@ public interface IClient
     string Name { get; }
     /// <summary>Races débloquées dans la boutique du jeu (déclarées par le jeu à la connexion).</summary>
     IReadOnlyCollection<string> Races { get; }
+    /// <summary>Session créée à cette connexion (à rendre au jeu dans welcome), sinon null.</summary>
+    string Session { get; }
+    /// <summary>Session à effacer quand le joueur se déconnecte de son compte.</summary>
+    string SessionSecret { get; }
+    void Rename(string name);
     void Send(NetMessage m);
     void SendBinary(byte[] data);
     void Close();
@@ -117,7 +122,7 @@ public sealed class Hub
         }
         clients[client.PlayerId] = client;
         var me = db.Player(client.PlayerId);
-        client.Send(new NetMessage { t = Protocol.Welcome, me = me });
+        client.Send(new NetMessage { t = Protocol.Welcome, me = me, token = client.Session });
 
         // Revenu pendant une partie qui tourne encore : il la retrouve tout de suite.
         var running = rooms.Values.FirstOrDefault(r => r.Started && r.Find(client.PlayerId) != null);
@@ -164,8 +169,21 @@ public sealed class Hub
 
     public void Handle(IClient client, NetMessage m)
     {
+        // Sans nom, on ne joue pas : le jeu fait d'abord choisir un nom (SetName).
+        if (string.IsNullOrEmpty(client.Name) && m.t is Protocol.Create or Protocol.Join or Protocol.Resume or Protocol.Start)
+        {
+            Error(client, "Choisissez d'abord votre nom de commandant.");
+            return;
+        }
         switch (m.t)
         {
+            case Protocol.SetName: SetName(client, m.name); break;
+            case Protocol.DeleteAccount: DeleteAccount(client); break;
+            case Protocol.SignOut:
+                Detach(client, quiet: false);
+                db.EndSession(client.SessionSecret);
+                client.Close();
+                break;
             case Protocol.Ping: client.Send(new NetMessage { t = Protocol.Pong, n = m.n }); break;
             case Protocol.List: SendRooms(client); break;
             case Protocol.Create: Create(client, m); break;
@@ -181,6 +199,38 @@ public sealed class Hub
                 break;
             default: Error(client, "Message inconnu."); break;
         }
+    }
+
+    void SetName(IClient client, string name)
+    {
+        var problem = Names.Problem(name);
+        if (problem != null) { Error(client, problem); return; }
+        var clean = Names.Clean(name);
+        if (!db.Rename(client.PlayerId, clean)) { Error(client, "Ce nom est déjà pris."); return; }
+        client.Rename(clean);
+        if (roomOf.TryGetValue(client.PlayerId, out var room) && room.Find(client.PlayerId) is { } member)
+        {
+            member.Name = clean;
+            if (!room.Started) BroadcastLobby(room);
+        }
+        client.Send(new NetMessage { t = Protocol.Named, me = db.Player(client.PlayerId) });
+    }
+
+    /// <summary>Le compte en ligne disparaît (exigé par Apple) : ses parties continuent, jouées par l'IA.</summary>
+    void DeleteAccount(IClient client)
+    {
+        Detach(client, quiet: false);
+        foreach (var room in rooms.Values.ToList())
+            if (room.Find(client.PlayerId) is { } member)
+            {
+                if (!room.Started) room.Members.Remove(member);
+                else member.Name = "Commandant disparu";
+            }
+        db.DeleteAccount(client.PlayerId);
+        clients.Remove(client.PlayerId);
+        client.Send(new NetMessage { t = Protocol.Deleted });
+        client.Close();
+        Console.WriteLine($"Compte supprimé : {client.PlayerId}.");
     }
 
     static void Error(IClient client, string text) => client.Send(new NetMessage { t = Protocol.Error, text = text });

@@ -8,7 +8,7 @@ using GalacticTactics.Server;
 //   GT_DB                 fichier de la base (data/galactical.db)
 //   GT_DEV=1              accepte les jetons « dev:nom » (tests sans Unity) — jamais en production
 //   GT_FAKES=1/0          faux classement et faux salons à rejoindre (par défaut : comme GT_DEV)
-//   GT_UNITY_PROJECT_ID   identifiant du projet Unity : refuse les jetons d'autres projets
+//   GT_APPLE_BUNDLE_ID    identifiant de l'app iOS (com.galacticaltactics.game par défaut) : refuse les jetons Apple d'autres apps
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
@@ -22,7 +22,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 var app = builder.Build();
 
 var db = new Database(dbPath);
-var auth = new Auth(dev, Environment.GetEnvironmentVariable("GT_UNITY_PROJECT_ID"));
+var auth = new Auth(dev, Environment.GetEnvironmentVariable("GT_APPLE_BUNDLE_ID") ?? "com.galacticaltactics.game", db);
 var hub = new Hub(db);
 // Données de test : faux classement et faux salons (actifs par défaut en mode développement).
 bool fakes = (Environment.GetEnvironmentVariable("GT_FAKES") ?? (dev ? "1" : "0")) == "1";

@@ -20,7 +20,7 @@ dotnet run
 
 Le serveur écoute sur `ws://localhost:8080/ws`. C'est l'adresse par défaut du jeu, dans `Assets/Resources/server_url.txt`.
 
-`GT_DEV=1` est le mode développement. Le serveur accepte alors l'éditeur Unity même sans Unity Authentication : l'éditeur envoie un identifiant `dev:…`.
+`GT_DEV=1` est le mode développement. Le serveur accepte alors l'éditeur Unity, qui n'a pas « Se connecter avec Apple » : l'éditeur envoie un identifiant `dev:…`. Ce mode ajoute aussi de faux commandants au classement et des salons à rejoindre (`GT_FAKES=0` pour les retirer).
 **N'activez jamais ce mode sur le serveur public.**
 
 Pour essayer à deux sur le même PC, lancez une copie du projet (ou une build Windows) en plus de l'éditeur. Chaque installation reçoit son propre identifiant de développement.
@@ -58,12 +58,14 @@ Vérifiez que tout marche en ouvrant `https://jeu.mondomaine.fr/health` dans un 
 ### 4. Brancher le jeu
 
 1. Dans `Assets/Resources/server_url.txt`, mettez `wss://jeu.mondomaine.fr/ws`.
-2. Dans Unity, liez le projet à Unity Cloud : Edit > Project Settings > Services. Unity Authentication en a besoin pour identifier chaque joueur ; la connexion anonyme est gratuite.
-3. Facultatif, mais conseillé : refusez les jetons d'autres projets Unity. Copiez l'identifiant du projet (Project Settings > Services, « Project ID »), puis relancez avec :
+2. C'est tout pour l'identification : le compte en ligne est le compte Apple du joueur. Le serveur vérifie lui-même le jeton de « Se connecter avec Apple » (signature d'Apple, date, et l'app `com.galacticaltactics.game`), puis donne au jeu une session qu'il garde. Si l'identifiant de l'app change un jour, relancez avec `GT_APPLE_BUNDLE_ID=<nouvel identifiant>`.
 
-   ```
-   GT_UNITY_PROJECT_ID=<id> DOMAIN=jeu.mondomaine.fr docker compose -f Server/docker-compose.yml up -d
-   ```
+### Comptes des joueurs
+
+- Le compte suit le compte Apple : même commandant sur un autre iPhone ou après une réinstallation.
+- À la première connexion, le joueur choisit son nom de commandant : 3 à 16 caractères, unique (sans tenir compte des majuscules, accents et tirets), avec une liste de mots refusés (`Assets/Scripts/Core/Names.cs`).
+- Il peut changer de nom ou supprimer son compte en ligne en touchant son nom en haut de l'écran Multijoueur (la suppression est exigée par Apple).
+- Une session inutilisée pendant 180 jours expire : le jeu repasse alors par Apple, sans rien demander au joueur.
 
 ### Mettre à jour
 

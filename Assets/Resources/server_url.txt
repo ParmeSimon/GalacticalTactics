@@ -1,1 +1,1 @@
-ws://localhost:8080/ws
+wss://167-233-164-47.sslip.io/ws
