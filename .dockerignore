@@ -1,0 +1,8 @@
+# Image du serveur (Server/Dockerfile) : seulement ce qu'il compile.
+*
+!Assets/Scripts/Core/**
+!Assets/Scripts/ThirdParty/**
+!Tools/tests/UnityStubs.cs
+!Server/src/**
+Server/src/bin
+Server/src/obj

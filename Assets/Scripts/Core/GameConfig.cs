@@ -115,6 +115,10 @@ namespace GalacticTactics.Core
         public const int StartingArmored = 2;
 
         // ---- Rythme de la partie : tous les réglages de vitesse au même endroit ----
+        /// <summary>Secondes de jeu par seconde réelle en vitesse x1 (x1 vaut l'ancienne vitesse x2).</summary>
+        public const float TimeScale = 2f;
+        /// <summary>En ligne, la vitesse est fixe : x2, pour des parties plus courtes (le serveur tient l'horloge).</summary>
+        public const float OnlineSpeed = 2f;
         /// <summary>Multiplicateur des prix des bâtiments, blindés et équipements (prix de base dans les tableaux). Les vaisseaux sont déjà au prix réel.</summary>
         public const float CostScale = 2f;
         /// <summary>Durée des recherches (x3 = trois fois plus long) et leur prix.</summary>

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!--
+    Serveur des parties en ligne : salons, parties en temps réel, sauvegardes et classement.
+    Il compile les règles du jeu (Assets/Scripts/Core) avec les substituts des types Unity (Tools/tests/UnityStubs.cs) :
+    la partie tourne ici, les jeux reçoivent son état une fois par seconde.
+    Lancer en local : dotnet run (voir Server/README.md).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>GalacticTactics.Server</RootNamespace>
+    <AssemblyName>GalacticTactics.Server</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NoWarn>CS0414;CS0169;CS0649;CS8632;SYSLIB0050</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../Assets/Scripts/Core/**/*.cs" Link="Core/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../Assets/Scripts/ThirdParty/*.cs" Link="ThirdParty/%(Filename)%(Extension)" />
+    <Compile Include="../../Tools/tests/UnityStubs.cs" Link="Core/UnityStubs.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <!-- Versions corrigées des dépendances (failles connues dans celles tirées par défaut). -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+  </ItemGroup>
+</Project>

@@ -26,6 +26,7 @@ namespace GalacticTactics.Core
         {
             if (s == null || string.IsNullOrEmpty(s.gameId)) return; // état vide : rien à sauvegarder
             if (s.tutorial) return; // partie guidée : à refaire depuis le début, elle n'encombre pas la liste
+            if (s.multiplayer) return; // partie en ligne : elle n'existe que tant que les joueurs sont connectés
             Directory.CreateDirectory(Dir);
             s.lastSavedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
             string path = Path.Combine(Dir, $"game_{s.gameId}.json");

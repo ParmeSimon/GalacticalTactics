@@ -494,10 +494,10 @@ namespace GalacticTactics.UI
             UIKit.Size(detailLast, 30);
 
             if (e.researching == t.Id)
-                UIKit.Size(UISkin.Button(detail, Loc.T("ARRÊTER"), () => { Research.Stop(e); RebuildGrid(); }, fontSize: 28, wings: false), -1, 250);
+                UIKit.Size(UISkin.Button(detail, Loc.T("ARRÊTER"), () => { Orders.StopResearch(s); RebuildGrid(); }, fontSize: 28, wings: false), -1, 250);
             else
             {
-                startButton = UISkin.Button(detail, Loc.T("RECHERCHER"), () => { if (Research.Start(s, e, t)) RebuildGrid(); }, primary: true, fontSize: 28, wings: false);
+                startButton = UISkin.Button(detail, Loc.T("RECHERCHER"), () => { if (Orders.StartResearch(s, t)) RebuildGrid(); }, primary: true, fontSize: 28, wings: false);
                 UIKit.Size(startButton, -1, 250);
             }
         }

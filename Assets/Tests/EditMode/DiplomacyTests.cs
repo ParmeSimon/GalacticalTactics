@@ -47,6 +47,76 @@ namespace GalacticTactics.Tests
             Assert.IsTrue(Diplomacy.Propose(s, rival, Treaty.Paix));
         }
 
+        // ---------------- Neutralité ----------------
+
+        [Test]
+        public void NouvellePartie_LesPeuplesSontDecouvertsNeutres()
+        {
+            var fresh = TestGame.New(war: false);
+            foreach (var e in fresh.empires.Where(e => !e.isPlayer))
+            {
+                Assert.AreEqual(Relation.Neutre, e.relation);
+                Assert.IsFalse(Diplomacy.AtWar(fresh, fresh.playerEmpireId, e.id));
+            }
+            var others = fresh.empires.Where(e => !e.isPlayer).ToList();
+            Assert.IsTrue(Diplomacy.AtWar(fresh, others[0].id, others[1].id), "les rivaux de l'IA restent en guerre entre eux");
+        }
+
+        [Test]
+        public void Neutre_PasDeCommerceAvantLaPaix()
+        {
+            rival.relation = Relation.Neutre;
+            Diplomacy.Meet(s, rival, null);
+            rival.opinion = 100;
+            Assert.IsFalse(Diplomacy.CanPropose(s, rival, Treaty.Commerce, out var reason));
+            Assert.AreEqual("Faites d'abord la paix", reason);
+            Assert.IsTrue(Diplomacy.Propose(s, rival, Treaty.Paix));
+            Assert.IsTrue(Diplomacy.Propose(s, rival, Treaty.Commerce));
+        }
+
+        [Test]
+        public void Neutre_DeclarerLaGuerre_NEstPasUneTrahison()
+        {
+            rival.relation = Relation.Neutre;
+            Diplomacy.Meet(s, rival, null);
+            float before = rival.opinion;
+            Assert.IsTrue(Diplomacy.DeclareWar(s, rival));
+            Assert.AreEqual(Relation.Guerre, rival.relation);
+            Assert.AreEqual(0, rival.betrayals);
+            Assert.AreEqual(0f, rival.distrust);
+            Assert.Less(rival.opinion, before, "il le prend mal");
+            Assert.IsTrue(Diplomacy.AtWar(s, player.id, rival.id));
+        }
+
+        [Test]
+        public void Neutre_UnVoisinHostile_DeclareLaGuerre()
+        {
+            rival.relation = Relation.Neutre;
+            Diplomacy.Meet(s, rival, null);
+            var events = new List<string>();
+            for (int i = 0; i < 5 && rival.relation == Relation.Neutre; i++)
+            {
+                rival.opinion = -100;
+                events.AddRange(TestGame.Run(s, 60f, 1f));
+            }
+            Assert.AreEqual(Relation.Guerre, rival.relation);
+            Assert.IsTrue(events.Any(x => x.Contains("vous déclarent la guerre")));
+        }
+
+        [Test]
+        public void Neutre_UnVoisinAmical_ResteEnPaixSansSigner()
+        {
+            rival.relation = Relation.Neutre;
+            Diplomacy.Meet(s, rival, null);
+            for (int i = 0; i < 30; i++)
+            {
+                rival.opinion = 40;
+                rival.offer = Treaty.Aucun;
+                TestGame.Run(s, 60f, 2f);
+                Assert.AreNotEqual(Relation.Guerre, rival.relation);
+            }
+        }
+
         // ---------------- Découverte ----------------
 
         [Test]

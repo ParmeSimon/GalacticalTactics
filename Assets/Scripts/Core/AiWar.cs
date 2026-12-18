@@ -160,7 +160,7 @@ namespace GalacticTactics.Core
             double bestScore = double.MinValue;
             foreach (var st in s.stars)
             {
-                if (!st.IsOwned || !Diplomacy.AtWar(s, e.id, st.ownerId) || (truce && st.ownerId == s.playerEmpireId)) continue;
+                if (!st.IsOwned || !Diplomacy.AtWar(s, e.id, st.ownerId) || (truce && s.Empire(st.ownerId).isPlayer)) continue; // trêve : les humains
                 if (st.queue.Exists(GameRules.IsColonyCentre)) continue; // rien à prendre avant la fin du centre de colonie
                 if (colonies.Min(c => (c.Position - st.Position).magnitude) > doc.Reach) continue;
                 if (s.fleets.Exists(o => o.ownerId == e.id && o.targetStarId == st.id)) continue; // déjà visée
@@ -204,22 +204,28 @@ namespace GalacticTactics.Core
 
         // ---------------- Combats entre rivaux ----------------
 
-        /// <summary>Règle les combats entre rivaux ; events reçoit ce que le joueur peut en savoir.</summary>
+        /// <summary>
+        /// Règle les combats entre rivaux ; events reçoit ce que le joueur peut en savoir.
+        /// En multijoueur, tous les combats passent par ici, ceux des humains compris (pas de bataille jouée) :
+        /// chacun est noté dans s.combats pour prévenir les camps (CombatLog).
+        /// </summary>
         public static void Tick(GameState s, List<string> events)
         {
+            bool all = s.multiplayer;
             SpaceBattles(s);
-            foreach (var f in s.fleets)
+            foreach (var f in s.fleets.ToList())
             {
-                if (f.ownerId == s.playerEmpireId || f.IsMoving || f.CargoCount == 0) continue;
+                if ((!all && f.ownerId == s.playerEmpireId) || f.IsMoving || f.CargoCount == 0) continue;
                 var st = s.Star(f.starId);
-                if (st == null || !st.IsOwned || st.ownerId == f.ownerId || st.ownerId == s.playerEmpireId) continue;
+                if (st == null || !st.IsOwned || st.ownerId == f.ownerId || (!all && st.ownerId == s.playerEmpireId)) continue;
+                if (!Diplomacy.AtWar(s, f.ownerId, st.ownerId)) continue;
                 Assault(s, f, st, events);
             }
         }
 
         static void SpaceBattles(GameState s)
         {
-            var fleets = s.fleets.Where(f => f.ownerId != s.playerEmpireId).ToList();
+            var fleets = s.fleets.Where(f => s.multiplayer || f.ownerId != s.playerEmpireId).ToList();
             var dead = new HashSet<FleetData>();
             for (int i = 0; i < fleets.Count; i++)
             for (int j = i + 1; j < fleets.Count; j++)
@@ -227,14 +233,30 @@ namespace GalacticTactics.Core
                 FleetData a = fleets[i], b = fleets[j];
                 if (a.ownerId == b.ownerId || (a.Position - b.Position).sqrMagnitude > Battle.EncounterRadius * Battle.EncounterRadius) continue;
                 if (dead.Contains(a) || dead.Contains(b)) continue;
+                if (!Diplomacy.AtWar(s, a.ownerId, b.ownerId)) continue;
                 EmpireData ea = s.Empire(a.ownerId), eb = s.Empire(b.ownerId);
                 if (Battle.SlipsBy(ea, a) || Battle.SlipsBy(eb, b)) continue;
                 double sa = Strength(ea, a.Ships), sb = Strength(eb, b.Ships);
                 if (sa <= 0 && sb <= 0) continue;
                 var rng = Dice(s, a.id, b.id);
                 var (la, lb) = Losses(sa, sb, rng);
-                if (!Keep(s, a, Survivors(ea, a.Ships, la, rng))) dead.Add(a);
-                if (!Keep(s, b, Survivors(eb, b.Ships, lb, rng))) dead.Add(b);
+                int na = a.Count, nb = b.Count;
+                bool aAlive = Keep(s, a, Survivors(ea, a.Ships, la, rng));
+                bool bAlive = Keep(s, b, Survivors(eb, b.Ships, lb, rng));
+                if (!aAlive) dead.Add(a);
+                if (!bAlive) dead.Add(b);
+                // L'attaquant : celui qui bougeait (sinon le premier).
+                bool aFirst = a.IsMoving || !b.IsMoving;
+                var (att, def) = aFirst ? (a, b) : (b, a);
+                Record(s, new CombatRecord
+                {
+                    starId = NearestStar(s, a.Position),
+                    attackerId = att.ownerId, defenderId = def.ownerId,
+                    attackerLost = aFirst ? na - (aAlive ? a.Count : 0) : nb - (bAlive ? b.Count : 0),
+                    defenderLost = aFirst ? nb - (bAlive ? b.Count : 0) : na - (aAlive ? a.Count : 0),
+                    attackerWiped = aFirst ? !aAlive : !bAlive,
+                    defenderWiped = aFirst ? !bAlive : !aAlive,
+                });
             }
         }
 
@@ -279,25 +301,64 @@ namespace GalacticTactics.Core
         static void Assault(GameState s, FleetData f, StarData st, List<string> events)
         {
             EmpireData attacker = s.Empire(f.ownerId), defender = s.Empire(st.ownerId);
-            bool known = s.knownStars.Contains(st.id);
+            bool known = !s.multiplayer && s.knownStars.Contains(st.id); // en ligne : CombatLog prévient les camps
             double guard = GroundStrength(s, st);
             var rng = Dice(s, f.id, st.id);
             var (la, lb) = guard > 0 ? Losses(Strength(attacker, f.cargo), guard, rng) : (0, 1);
             var landed = Survivors(attacker, f.cargo, la, rng);
+            int sent = f.cargo.Count, guards = GameRules.GroundUnits(st).Count();
             f.cargo.Clear();
+            var record = new CombatRecord
+            {
+                assault = true, starId = st.id, attackerId = attacker.id, defenderId = defender.id,
+                attackerLost = sent - landed.Count,
+            };
 
             if (la >= 1)
             {
                 // Repoussés : la garnison et les stations ont leurs pertes aussi.
                 GameRules.SetGround(st, Survivors(defender, GameRules.GroundUnits(st), lb, rng));
                 RazeStations(st, (int)Math.Round(GameRules.Stations(st) * lb));
+                record.attackerWiped = true;
+                record.defenderLost = guards - GameRules.GroundUnits(st).Count();
+                Record(s, record);
                 if (known) events?.Add(Loc.F("{0} : les {1} ont repoussé les {2}.", st.name, Loc.T(defender.name), Loc.T(attacker.name)));
                 return;
             }
             RazeStations(st, GameRules.Stations(st));
             GameRules.Conquer(s, st, attacker.id, landed);
+            record.defenderLost = guards;
+            record.defenderWiped = record.conquered = true;
+            Record(s, record);
             if (known) events?.Add(Loc.F("Les {0} ont pris {1} aux {2}.", Loc.T(attacker.name), st.name, Loc.T(defender.name)));
             if (!GameRules.Colonies(s, defender.id).Any()) events?.Add(Loc.F("Les {0} ont perdu leur dernière planète.", Loc.T(defender.name)));
+        }
+
+        /// <summary>Combats gardés pour les notifications (multijoueur) : assez pour quelques secondes de retard réseau.</summary>
+        public const int CombatsKept = 60;
+
+        /// <summary>Note un combat où un humain est impliqué (multijoueur seulement : en solo, l'interface s'en charge).</summary>
+        static void Record(GameState s, CombatRecord r)
+        {
+            if (!s.multiplayer) return;
+            if (!(s.Empire(r.attackerId)?.isPlayer ?? false) && !(s.Empire(r.defenderId)?.isPlayer ?? false)) return;
+            if (!r.assault) Diplomacy.OnClash(s, r.attackerId, r.defenderId); // les conquêtes passent par OnConquest
+            r.id = s.nextCombatId++;
+            r.time = s.gameTime;
+            s.combats.Add(r);
+            if (s.combats.Count > CombatsKept) s.combats.RemoveRange(0, s.combats.Count - CombatsKept);
+        }
+
+        static int NearestStar(GameState s, Vector2 p)
+        {
+            int best = -1;
+            float bestD = float.MaxValue;
+            foreach (var st in s.stars)
+            {
+                float d = (st.Position - p).sqrMagnitude;
+                if (d < bestD) { bestD = d; best = st.id; }
+            }
+            return best;
         }
 
         static void RazeStations(StarData st, int count)

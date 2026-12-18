@@ -628,9 +628,10 @@ namespace GalacticTactics.Core
             var player = s.Player;
 
             // IA : réfléchit toutes les quelques secondes (jamais dans le tutoriel : le rival y est une cible).
+            // Copie d'une partie en ligne : seul l'hôte fait jouer l'IA, ses ordres arrivent avec ses instantanés.
             foreach (var e in s.empires)
             {
-                if (e.isPlayer || s.tutorial) continue;
+                if ((e.isPlayer && !e.autopilot) || s.tutorial || s.replica) continue; // commandant absent : l'IA le remplace
                 e.aiTimer -= dt;
                 if (e.aiTimer > 0) continue;
                 e.aiTimer = DifficultyCatalog.Get(s.difficulty).AiThinkSeconds;
@@ -649,7 +650,7 @@ namespace GalacticTactics.Core
                 e.radarLevel++;
                 e.radarUpgrading = false;
                 e.radarProgress = 0;
-                if (e.isPlayer) events.Add(Loc.F("{0} opérationnel : portée {1:0} sur toutes vos planètes.", next.Name, RadarRange(e, next)));
+                if (e.id == s.playerEmpireId) events.Add(Loc.F("{0} opérationnel : portée {1:0} sur toutes vos planètes.", next.Name, RadarRange(e, next)));
             }
 
             // Production : sur chaque planète, la première commande de chaque chaîne (bâtiments, vaisseaux,
@@ -676,14 +677,14 @@ namespace GalacticTactics.Core
                     }
                     if (item.progress < item.total - 0.01f) continue;
                     st.queue.Remove(item);
-                    Complete(s, st, item, events, st.ownerId == player.id);
+                    Complete(s, st, item, events, e != null && e.isPlayer, st.ownerId == player.id);
                 }
             }
 
             // Habitants et moral.
             Population.Tick(s, dt, events);
 
-            Diplomacy.Tick(s, dt, events);
+            Diplomacy.Tick(s, dt, events); // en ligne : relations par paire, tenues par le serveur
 
             // Déplacements.
             foreach (var f in s.fleets.ToList())
@@ -729,14 +730,16 @@ namespace GalacticTactics.Core
                 OnArrival(s, f, target, events);
             }
 
-            // Guerres entre rivaux : une fois par seconde de jeu (celles du joueur passent par l'interface).
-            if (Math.Floor(s.gameTime) > Math.Floor(s.gameTime - dt)) AiWar.Tick(s, events);
+            // Guerres entre rivaux : une fois par seconde de jeu (celles du joueur passent par l'interface ; en ligne,
+            // toutes sont réglées ici, et seulement par l'hôte).
+            if (!s.replica && Math.Floor(s.gameTime) > Math.Floor(s.gameTime - dt)) AiWar.Tick(s, events);
 
             // Économie continue.
             foreach (var e in s.empires) e.money += NetPerMin(s, e) / 60.0 * dt;
         }
 
-        static void Complete(GameState s, StarData st, ProductionItem item, List<string> events, bool mine)
+        /// <summary>human : l'empire est joué par un humain (règles du joueur) ; mine : c'est celui de cet appareil (notifications).</summary>
+        static void Complete(GameState s, StarData st, ProductionItem item, List<string> events, bool human, bool mine)
         {
             if (item.isBuilding)
             {
@@ -757,10 +760,10 @@ namespace GalacticTactics.Core
                 // Le nouveau vaisseau rejoint la flotte (même un simple colon, chez le joueur) qui stationne déjà au-dessus de la planète.
                 // Vaisseau colon : il la rejoint aussi chez le joueur (bouton COLONISER pour l'envoyer) ; l'IA garde ses colons seuls.
                 // Chasseurs : toute l'escadrille (5) sort du chantier d'un coup.
-                bool joins = item.unit != UnitType.VaisseauColon || mine;
+                bool joins = item.unit != UnitType.VaisseauColon || human;
                 int group = GameConfig.Units[item.unit].Group;
                 var fleet = !joins ? null : s.fleets
-                    .Where(f => f.ownerId == st.ownerId && f.starId == st.id && !f.IsMoving && (mine || !IsLoneColonist(f)))
+                    .Where(f => f.ownerId == st.ownerId && f.starId == st.id && !f.IsMoving && (human || !IsLoneColonist(f)))
                     .OrderBy(f => IsLoneColonist(f)) // une flotte de guerre d'abord, sinon un colon seul
                     .FirstOrDefault();
                 if (fleet == null)

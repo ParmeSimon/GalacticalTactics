@@ -429,7 +429,7 @@ namespace GalacticTactics.Core
                 e.researching = null;
                 e.researchProgress = 0;
                 if (t.RadarLevel > e.radarLevel) e.radarLevel = t.RadarLevel;
-                if (e.isPlayer) events.Add(Loc.F("Recherche terminée : {0}. {1}", t.Name, t.Description));
+                if (e.id == s.playerEmpireId) events.Add(Loc.F("Recherche terminée : {0}. {1}", t.Name, t.Description));
             }
             SyncBonuses(s);
         }

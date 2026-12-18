@@ -11,10 +11,17 @@ namespace GalacticTactics.Tests
     /// </summary>
     public static class TestGame
     {
-        public static GameState New(Difficulty d = Difficulty.Moyen, int seed = 12345)
+        /// <summary>
+        /// Partie solo de test. Les rivaux y sont en guerre avec le joueur (une nouvelle partie les fait neutres) :
+        /// les tests de combat n'ont pas à déclarer la guerre d'abord. Voir DiplomacyTests pour la neutralité.
+        /// </summary>
+        public static GameState New(Difficulty d = Difficulty.Moyen, int seed = 12345, bool war = true)
         {
             var s = GalaxyGenerator.Create(new GameSetup { difficulty = d, seed = seed });
             Research.SyncBonuses(s);
+            if (war)
+                foreach (var e in s.empires)
+                    if (!e.isPlayer) e.relation = Relation.Guerre;
             return s;
         }
 

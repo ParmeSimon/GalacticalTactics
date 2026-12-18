@@ -65,9 +65,9 @@ namespace GalacticTactics.UI
             {
                 cargoText = UISkin.Text(head, "", 26, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleRight);
                 UIKit.Size(cargoText, -1, 330);
-                embarkButton = UISkin.Button(head, Loc.T("EMBARQUER"), () => { GameRules.Embark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
+                embarkButton = UISkin.Button(head, Loc.T("EMBARQUER"), () => { Orders.Embark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
                 UIKit.Size(embarkButton, -1, 230);
-                disembarkButton = UISkin.Button(head, Loc.T("DÉBARQUER"), () => { GameRules.Disembark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
+                disembarkButton = UISkin.Button(head, Loc.T("DÉBARQUER"), () => { Orders.Disembark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
                 UIKit.Size(disembarkButton, -1, 230);
             }
             UIKit.Size(UISkin.Button(head, Loc.T("FERMER"), () => onClose?.Invoke(), fontSize: 26, wings: false), -1, 170);

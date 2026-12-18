@@ -17,11 +17,11 @@ namespace GalacticTactics.UI
         public static readonly Color CrystalColor = new(0.55f, 0.9f, 1f);
         static readonly Color StoneText = new(0.78f, 0.74f, 0.67f);
 
-        public enum Tab { Offers, Collection, Crystals }
+        public enum Tab { Offers, Collection, Crystals, Races }
 
         static readonly (Tab tab, string label)[] Tabs =
         {
-            (Tab.Offers, "OFFRES DU JOUR"), (Tab.Collection, "COLLECTION"), (Tab.Crystals, "CRISTAUX"),
+            (Tab.Offers, "OFFRES DU JOUR"), (Tab.Races, "PEUPLES"), (Tab.Collection, "COLLECTION"), (Tab.Crystals, "CRISTAUX"),
         };
 
         static readonly (CosmeticCategory category, string label)[] CollectionTabs =
@@ -39,13 +39,15 @@ namespace GalacticTactics.UI
         CosmeticCategory collectionCategory = CosmeticCategory.Trail;
         DateTime nextRotation;
         GameObject confirm;
+        Action back;
 
-        public static GameObject Create(RectTransform root, GameApp app, Tab tab)
+        public static GameObject Create(RectTransform root, GameApp app, Tab tab, Action back = null)
         {
             var rt = UIKit.Stretch(UIKit.NewRect(root, "Shop"));
             var shop = rt.gameObject.AddComponent<ShopScreen>();
             shop.app = app;
             shop.tab = tab;
+            shop.back = back;
             shop.Build(rt);
             return rt.gameObject;
         }
@@ -98,8 +100,8 @@ namespace GalacticTactics.UI
 
             content = UIKit.Stretch(UIKit.NewRect(panel, "Content"), 50, 30, 50, 196);
 
-            var back = UISkin.Button(screen, Loc.T("RETOUR"), app.ShowHub, fontSize: UIMetrics.TextButton);
-            UIKit.Place((RectTransform)back.transform, new Vector2(0, 0), new Vector2(100, 30), new Vector2(240, UIMetrics.MinTouch));
+            var backButton = UISkin.Button(screen, Loc.T("RETOUR"), () => (this.back ?? app.ShowHub)(), fontSize: UIMetrics.TextButton);
+            UIKit.Place((RectTransform)backButton.transform, new Vector2(0, 0), new Vector2(100, 30), new Vector2(240, UIMetrics.MinTouch));
             countdown = UISkin.Text(screen, "", UIMetrics.TextBody, UISkin.TextWarm, UISkin.FontBold, TextAnchor.MiddleCenter);
             UIKit.Place(countdown.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 48), new Vector2(700, 60));
             Subscribe();
@@ -156,6 +158,7 @@ namespace GalacticTactics.UI
             {
                 case Tab.Offers: ShowOffers(area, now); break;
                 case Tab.Collection: ShowCollection(area); break;
+                case Tab.Races: ShowRaces(area); break;
                 default: ShowCrystals(area); break;
             }
         }
@@ -227,6 +230,63 @@ namespace GalacticTactics.UI
                 onYes();
             }, primary: true, fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
             UIKit.Size(UISkin.Button(row, Loc.T("ANNULER"), () => Destroy(confirm), fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
+        }
+
+        // ---------------- Peuples ----------------
+
+        /// <summary>Les races à débloquer : jouables ensuite en solo comme en ligne.</summary>
+        void ShowRaces(RectTransform area)
+        {
+            UIKit.HLayout(area, UIMetrics.TouchGap);
+            foreach (var race in RaceCatalog.All.Where(r => !r.Free))
+            {
+                var r = race;
+                var card = UIKit.Panel(area, UIKit.CardColor, "Race");
+                UIKit.Size(card, -1, -1, 1);
+                var v = UIKit.VLayout(card, 6);
+                v.padding = new RectOffset(14, 14, 12, 14);
+
+                var face = UIKit.NewRect(card.transform, "Face").gameObject.AddComponent<Image>();
+                face.sprite = UISkin.Sprite("tete_" + r.Id);
+                if (face.sprite == null) face.sprite = UISkin.Sprite("emblem_" + r.Id);
+                face.preserveAspect = true;
+                face.raycastTarget = false;
+                UIKit.Size(face, 120);
+                var name = UISkin.Text(card.transform, r.Name.ToUpperInvariant(), 28, Color.Lerp(r.Color, Color.white, 0.4f), UISkin.FontTitle, TextAnchor.MiddleCenter);
+                UIKit.Size(name, 36);
+                UIKit.Size(UISkin.Text(card.transform, r.Tagline, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter), 28);
+
+                // Ce que la race change en partie, chaque trait sur sa ligne.
+                var traits = UISkin.Text(card.transform, string.Join("\n", r.Traits.Select(t => "• " + t)), UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody);
+                traits.resizeTextForBestFit = true;
+                traits.resizeTextMinSize = 16;
+                traits.resizeTextMaxSize = UIMetrics.TextMin;
+                UIKit.Size(traits, -1, -1, 0).flexibleHeight = 1;
+
+                Button b;
+                if (Profile.Data.OwnsRace(r))
+                {
+                    b = UISkin.Button(card.transform, Loc.T("DÉBLOQUÉ"), null, fontSize: 26, wings: false);
+                    b.interactable = false;
+                }
+                else b = UISkin.Button(card.transform, Loc.F("{0} CRISTAUX", r.Price), () => AskBuyRace(r), primary: true, fontSize: 26, wings: false);
+                UIKit.Size(b, 76);
+            }
+        }
+
+        void AskBuyRace(RaceDef r)
+        {
+            if (Profile.Data.crystals < r.Price)
+            {
+                Show(Tab.Crystals);
+                return;
+            }
+            Confirm(Loc.F("Débloquer les {0} pour {1} cristaux ? Vous pourrez les jouer en solo et en ligne.", r.Name, r.Price), () =>
+            {
+                if (!Profile.Data.BuyRace(r)) return;
+                Profile.Save();
+                back?.Invoke(); // venu du salon ou de la nouvelle partie : on y retourne, peuple débloqué
+            });
         }
 
         // ---------------- Collection ----------------

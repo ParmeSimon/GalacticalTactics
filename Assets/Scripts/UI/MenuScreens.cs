@@ -123,7 +123,7 @@ namespace GalacticTactics.UI
         }
         // ---------------- Modes de jeu ----------------
 
-        /// <summary>Nouvelle partie : trois cartes, tutoriel, solo et multijoueur (pas encore disponible).</summary>
+        /// <summary>Nouvelle partie : trois cartes, tutoriel, solo et multijoueur.</summary>
         public static GameObject Modes(RectTransform root, GameApp app)
         {
             var screen = UIKit.Stretch(UIKit.NewRect(root, "Modes"));
@@ -148,7 +148,7 @@ namespace GalacticTactics.UI
             ModeCard(row, "vaisseau_amiral", Loc.T("SOLO"),
                 Loc.T("Affrontez jusqu'à 6 empires rivaux dirigés par l'ordinateur."), app.ShowNewGame);
             ModeCard(row, "vaisseau_destroyer", Loc.T("MULTIJOUEUR"),
-                Loc.T("Affrontez d'autres commandants en ligne."), null);
+                Loc.T("Affrontez d'autres commandants en ligne."), app.ShowMultiplayer);
             return screen.gameObject;
         }
 

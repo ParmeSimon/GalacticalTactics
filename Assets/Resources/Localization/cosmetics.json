@@ -53,6 +53,9 @@
     { "fr": "Empereur des étoiles", "en": "Star Emperor", "ko": "별의 황제" },
     { "fr": "Légende vivante", "en": "Living Legend", "ko": "살아있는 전설" },
     { "fr": "Dévoreur de soleils", "en": "Sun Devourer", "ko": "태양을 삼키는 자" },
-    { "fr": "Maître de la galaxie", "en": "Master of the Galaxy", "ko": "은하의 지배자" }
+    { "fr": "Maître de la galaxie", "en": "Master of the Galaxy", "ko": "은하의 지배자" },
+    { "fr": "PEUPLES", "en": "PEOPLES", "ko": "종족" },
+    { "fr": "DÉBLOQUÉ", "en": "UNLOCKED", "ko": "해금됨" },
+    { "fr": "Débloquer les {0} pour {1} cristaux ? Vous pourrez les jouer en solo et en ligne.", "en": "Unlock the {0} for {1} crystals? You will be able to play them solo and online.", "ko": "{1} 크리스탈로 {0}을(를) 해금할까요? 솔로와 온라인에서 플레이할 수 있습니다." }
   ]
 }

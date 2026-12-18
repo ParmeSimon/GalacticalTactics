@@ -73,7 +73,17 @@ namespace GalacticTactics.Core
         public string raceId;
         public Color color;
         public double money;
+        /// <summary>Dirigé par un humain (le joueur en solo ; chaque commandant en multijoueur). Faux : l'IA le joue.</summary>
         public bool isPlayer;
+        /// <summary>Multijoueur : identifiant (Unity Authentication) et nom du commandant humain. Vides en solo.</summary>
+        public string playerId;
+        public string commander;
+        /// <summary>Multijoueur : le commandant est déconnecté, l'IA joue son empire en attendant son retour.</summary>
+        public bool autopilot;
+        /// <summary>Multijoueur : place d'arrivée (1 = vainqueur), 0 tant qu'il est en lice.</summary>
+        public int placement;
+        /// <summary>Nom affiché : « Solariens », ou « Solariens de Max » pour un commandant en ligne (deux humains peuvent avoir le même peuple).</summary>
+        public string Display => string.IsNullOrEmpty(commander) ? Loc.T(name) : Loc.F("{0} de {1}", Loc.T(name), commander);
         public int capitalStarId;
         public float aiTimer;
 
@@ -162,6 +172,26 @@ namespace GalacticTactics.Core
         /// <summary>Étape du tutoriel en cours (gardée si l'interface est reconstruite).</summary>
         public int tutorialStep;
 
+        /// <summary>
+        /// Partie en ligne : plusieurs empires humains (isPlayer), pas de diplomatie (tout le monde est en guerre)
+        /// et tous les combats sont réglés automatiquement (AiWar). Jamais sauvegardée.
+        /// </summary>
+        public bool multiplayer;
+        /// <summary>
+        /// Multijoueur : relations entre chaque paire d'empires (vide en solo, où chaque rival garde sa relation avec le
+        /// joueur dans ses propres champs). Voir Diplomacy.Load / Store.
+        /// </summary>
+        public List<Bond> bonds = new();
+        /// <summary>Combats réglés automatiquement en multijoueur : chacun affiche ceux qui le concernent (CombatLog).</summary>
+        public List<CombatRecord> combats = new();
+        public int nextCombatId = 1;
+
+        /// <summary>
+        /// Copie locale d'une partie en ligne dont un autre appareil (l'hôte) fait autorité : l'IA et les combats ne
+        /// tournent pas ici, l'état est corrigé par les instantanés de l'hôte (Replica). Jamais enregistré.
+        /// </summary>
+        [NonSerialized] public bool replica;
+
         public StarData Star(int id) => id >= 0 && id < stars.Count ? stars[id] : null;
         public EmpireData Empire(int id) => id >= 0 && id < empires.Count ? empires[id] : null;
         public EmpireData Player => Empire(playerEmpireId);
@@ -177,5 +207,53 @@ namespace GalacticTactics.Core
         public int seed = Environment.TickCount;
         /// <summary>Petite galaxie guidée du tutoriel (seule la race compte).</summary>
         public bool tutorial;
+        /// <summary>
+        /// Multijoueur : un commandant humain par place, dans l'ordre (l'hôte d'abord). Les empires restants de la
+        /// taille de carte sont joués par l'IA. Null en solo (playerRaceId seul).
+        /// </summary>
+        public List<PlayerSlot> players;
+    }
+
+    /// <summary>
+    /// Ce qu'un empire (owner) pense d'un autre (other) en multijoueur : les mêmes champs que la diplomatie d'un rival
+    /// avec le joueur en solo (EmpireData). La relation et le commerce valent pour les deux sens ; l'opinion, la rancune
+    /// et la proposition en attente sont celles de owner.
+    /// </summary>
+    [Serializable]
+    public class Bond
+    {
+        public int owner, other;
+        public bool met;
+        public Relation relation = Relation.Neutre;
+        public bool trade;
+        public float opinion;
+        public double peaceSince;
+        public Treaty offer;           // proposition de owner à other
+        public double offerUntil, offerAfter;
+        public float distrust;
+        public int betrayals;
+    }
+
+    /// <summary>Un commandant humain d'une partie en ligne.</summary>
+    [Serializable]
+    public class PlayerSlot
+    {
+        public string playerId;
+        public string name;
+        public string raceId;
+    }
+
+    /// <summary>Combat réglé d'un coup (multijoueur) : de quoi prévenir chaque camp, dans sa langue.</summary>
+    [Serializable]
+    public class CombatRecord
+    {
+        public int id;
+        public double time;
+        public bool assault;          // débarquement sur une planète (sinon : bataille spatiale)
+        public int starId = -1;       // planète attaquée, ou la plus proche de la bataille
+        public int attackerId, defenderId;
+        public int attackerLost, defenderLost; // vaisseaux (ou blindés) perdus
+        public bool attackerWiped, defenderWiped;
+        public bool conquered;        // débarquement réussi : la planète change de mains
     }
 }

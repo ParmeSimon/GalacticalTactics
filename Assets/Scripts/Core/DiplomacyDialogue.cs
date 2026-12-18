@@ -23,7 +23,7 @@ namespace GalacticTactics.Core
         /// <summary>Opinion à partir de laquelle un ennemi parle avec haine (même palier que Diplomacy.OpinionName).</summary>
         const float HateOpinion = -50;
 
-        enum Mood { Vaincu, OffrePaix, OffreCommerce, OffreAlliance, Allie, PaixCommerce, Paix, Trahi, Haine, GuerreFroide }
+        enum Mood { Vaincu, OffrePaix, OffreCommerce, OffreAlliance, Allie, PaixCommerce, Paix, Trahi, Haine, GuerreFroide, Neutre }
 
         class Voice
         {
@@ -62,7 +62,8 @@ namespace GalacticTactics.Core
             if (e.relation == Relation.Alliance) return Mood.Allie;
             if (e.relation == Relation.Paix) return e.trade ? Mood.PaixCommerce : Mood.Paix;
             if (e.distrust > 0) return Mood.Trahi;
-            return e.opinion <= HateOpinion ? Mood.Haine : Mood.GuerreFroide;
+            if (e.opinion <= HateOpinion) return Mood.Haine;
+            return e.relation == Relation.Neutre ? Mood.Neutre : Mood.GuerreFroide;
         }
 
         /// <summary>Variante fixe pour une partie, un empire et une situation : l'écran peut se redessiner sans changer de texte.</summary>
@@ -134,6 +135,11 @@ namespace GalacticTactics.Core
                         "Chaque vaisseau que vous avez détruit figure dans nos livres. Vous paierez, intérêts compris.",
                         "Épargnez-moi vos politesses. Votre crédit est épuisé, et votre tête est mise à prix.",
                     },
+                    [Mood.Neutre] = new[]
+                    {
+                        "Nous ne nous connaissons pas encore. Les meilleurs contrats commencent souvent ainsi.",
+                        "Ni amis ni ennemis : des clients potentiels. Que proposez-vous ?",
+                    },
                     [Mood.GuerreFroide] = new[]
                     {
                         "Nous sommes en guerre, ce qui n'empêche pas la courtoisie. Auriez-vous une offre à formuler ?",
@@ -200,6 +206,11 @@ namespace GalacticTactics.Core
                     {
                         "Toi ! Je ferai de tes drapeaux un tapis et de ta capitale un cratère !",
                         "Ton nom est gravé sur chaque obus de mes chars. Viens donc lire de plus près !",
+                    },
+                    [Mood.Neutre] = new[]
+                    {
+                        "Ni guerre ni paix entre nous. Pour l'instant. Dis ce que tu veux, étranger.",
+                        "Je ne t'ai pas encore attaqué. Remercie mes clans et parle vite.",
                     },
                     [Mood.GuerreFroide] = new[]
                     {
@@ -268,6 +279,11 @@ namespace GalacticTactics.Core
                         "Votre esprit a le goût du sang et de la cendre. L'abîme connaît déjà votre nom.",
                         "J'entends encore les nôtres se noyer dans le vide. La vague qui vient sera pour vous.",
                     },
+                    [Mood.Neutre] = new[]
+                    {
+                        "Une eau neuve rejoint la nôtre. Dites-nous vers où coule votre courant.",
+                        "Nous vous découvrons à peine. Vos mondes ont des reflets inconnus.",
+                    },
                     [Mood.GuerreFroide] = new[]
                     {
                         "Des remous troublent l'eau entre nous. Vos pensées hésitent... Parlez avant l'orage.",
@@ -334,6 +350,11 @@ namespace GalacticTactics.Core
                     {
                         "Vous avez écrasé nos couvées. Nous sommes des milliards à vous haïr d'une seule haine.",
                         "Nous viendrons. Nous couvrirons vos soleils. Il ne restera de vous que des coquilles vides.",
+                    },
+                    [Mood.Neutre] = new[]
+                    {
+                        "Nouvelle voix. Nous goûtons l'air autour de vous. Pas encore ennemis. Pas encore.",
+                        "L'essaim attend. Il décide si vous serez une alliance ou une proie.",
                     },
                     [Mood.GuerreFroide] = new[]
                     {
@@ -402,6 +423,11 @@ namespace GalacticTactics.Core
                         "Tu as fendu nos montagnes. La pierre n'oublie pas. La pierre écrase.",
                         "Nous sommes lents. Pas aveugles. L'avalanche est partie. Tu es en bas.",
                     },
+                    [Mood.Neutre] = new[]
+                    {
+                        "Toi. Nouveau. Nous ne sommes ni amis ni ennemis. Cela peut durer mille ans.",
+                        "Nous t'écoutons. Lentement. La pierre n'a pas encore choisi.",
+                    },
                     [Mood.GuerreFroide] = new[]
                     {
                         "Nous sommes en guerre. Je crois. Depuis hier ? Depuis un siècle ? Parle.",
@@ -468,6 +494,11 @@ namespace GalacticTactics.Core
                     {
                         "Compte tes étoiles ce soir. Compte-les demain. Laquelle manquera la première ?",
                         "Tu as blessé la lumière. Elle sait maintenant où tu dors, et elle ne dort jamais.",
+                    },
+                    [Mood.Neutre] = new[]
+                    {
+                        "Ni guerre ni paix. Un seuil, une porte entrouverte. Que mettras-tu dedans ?",
+                        "Nous ne te connaissons pas. Toi non plus. C'est un bon début.",
                     },
                     [Mood.GuerreFroide] = new[]
                     {
@@ -536,6 +567,11 @@ namespace GalacticTactics.Core
                         "Menace : niveau 10 sur 10. Réponse : effacement. Probabilité de votre survie : 3,1 %.",
                         "Vous êtes l'erreur numéro 1. Correction planifiée. Temps alloué à la négociation : 0.",
                     },
+                    [Mood.Neutre] = new[]
+                    {
+                        "Contact établi. Statut : neutre. Évaluation de votre utilité en cours.",
+                        "Aucun conflit, aucun accord. Toute proposition sera analysée.",
+                    },
                     [Mood.GuerreFroide] = new[]
                     {
                         "Conflit en cours. Émotions associées : 0. Vos mondes sont en file de traitement.",
@@ -568,6 +604,7 @@ namespace GalacticTactics.Core
                 [Mood.Paix] = new[] { "Nos peuples sont en paix. Que désirez-vous ?" },
                 [Mood.Trahi] = new[] { "Vous nous avez trahis. Nous ne croyons plus à vos promesses." },
                 [Mood.Haine] = new[] { "Nous n'oublierons pas vos actes. Cette guerre ira jusqu'au bout." },
+                [Mood.Neutre] = new[] { "Nous venons de nous rencontrer. Qu'avez-vous à dire ?" },
                 [Mood.GuerreFroide] = new[] { "Nos peuples sont en guerre. Qu'avez-vous à dire ?" },
             },
             Reactions = new()

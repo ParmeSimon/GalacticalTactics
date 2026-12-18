@@ -113,13 +113,18 @@ namespace GalacticTactics.UI
             top.gameObject.AddComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             var speeds = UIKit.NewRect(top.transform, "Speed");
+            speeds.gameObject.SetActive(!s.multiplayer); // en ligne : vitesse fixe (GameConfig.OnlineSpeed)
             UIKit.Size(speeds, -1, 4 * UIMetrics.MinTouch + 3 * 8);
             var sh = UIKit.HLayout(speeds, 8);
             sh.childForceExpandWidth = false;
             foreach (var (glyphName, speed) in new[] { ("pause", 0f), ("play1", 1f), ("play2", 2f), ("play3", 4f) })
             {
                 float sp = speed;
-                var b = UISkin.Button(speeds, "", () => { app.Speed = sp; RefreshSpeedButtons(); }, fontSize: 30, wings: false);
+                var b = UISkin.Button(speeds, "", () =>
+                {
+                    app.Speed = sp;
+                    RefreshSpeedButtons();
+                }, fontSize: 30, wings: false);
                 UIKit.Size(b, -1, UIMetrics.MinTouch);
                 var glyph = UIKit.NewRect(b.transform, "Glyph").gameObject.AddComponent<Image>();
                 glyph.sprite = UISkin.Sprite("speed_" + glyphName);
@@ -312,7 +317,8 @@ namespace GalacticTactics.UI
             if (ordering != null) ShowFleetInfo(ordering); // fiche de la flotte sélectionnée : trajet mis à jour
             else if (eventsPanel.activeSelf && (eventsTimer -= Time.unscaledDeltaTime) <= 0) eventsPanel.SetActive(false);
 
-            if (battleModal == null && battleScreen == null && groundScreen == null && menuModal == null)
+            // En ligne, les combats sont réglés automatiquement (AiWar) : pas de bataille jouée.
+            if (!s.multiplayer && battleModal == null && battleScreen == null && groundScreen == null && menuModal == null)
             {
                 // D'abord les flottes ennemies (en orbite de la planète visée aussi), puis le débarquement.
                 if (Battle.FindEncounter(s) is { } met) StartEncounter(met.player, met.enemy);
@@ -397,7 +403,7 @@ namespace GalacticTactics.UI
 
             if (owner == null) Line(Loc.T("Planète libre — colonisable"), 28, UIKit.Good);
             else if (mine) Line(st.isCapital ? Loc.T("Votre capitale") : Loc.T("Votre colonie"), 28, Player.color);
-            else Line(Loc.F("Contrôlée par les {0} ({1})", Loc.T(owner.name), Diplomacy.Name(owner.relation).ToLowerInvariant()), 28, owner.color);
+            else Line(Loc.F("Contrôlée par les {0} ({1})", owner.Display, Diplomacy.Name(owner.relation).ToLowerInvariant()), 28, owner.color);
 
             if (!mine)
             {
@@ -573,7 +579,7 @@ namespace GalacticTactics.UI
                 int n = unitQty.TryGetValue(def.Type, out int v) ? v : 1;
                 int done = 0;
                 for (int k = 0; k < n; k++)
-                    if (GameRules.Recruit(s, st, def.Type)) done++;
+                    if (Orders.Recruit(s, st, def.Type)) done++;
                     else break;
                 if (done > 0)
                 {
@@ -646,11 +652,11 @@ namespace GalacticTactics.UI
             Section(Loc.T("IMPÔTS"));
             var taxRow = UIKit.Row(starContent, UIMetrics.MinTouch, 12);
             Button minus = null, plus = null;
-            minus = UISkin.Button(taxRow, "-", () => Population.SetTax(st, st.taxLevel - 1), fontSize: 44, wings: false);
+            minus = UISkin.Button(taxRow, "-", () => Orders.SetTax(s, st, st.taxLevel - 1), fontSize: 44, wings: false);
             UIKit.Size(minus, -1, UIMetrics.MinTouch);
             var taxText = UISkin.Text(taxRow, "", 32, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleCenter);
             UIKit.Size(taxText, -1, -1, 1);
-            plus = UISkin.Button(taxRow, "+", () => Population.SetTax(st, st.taxLevel + 1), fontSize: 44, wings: false);
+            plus = UISkin.Button(taxRow, "+", () => Orders.SetTax(s, st, st.taxLevel + 1), fontSize: 44, wings: false);
             UIKit.Size(plus, -1, UIMetrics.MinTouch);
             var taxHint = UISkin.Text(starContent, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter);
             liveUpdates.Add(() =>
@@ -726,8 +732,9 @@ namespace GalacticTactics.UI
                 if (source == null) return;
                 bool detached = !GameRules.IsLoneColonist(source);
                 var founded = new List<string>();
-                var colon = GameRules.SendColonist(s, source, st, founded);
+                var colon = Orders.SendColonist(s, source, st, founded);
                 if (founded.Count > 0) { ShowEvents(founded); RebuildStarPanel(); return; } // déjà en orbite : colonie fondée
+                if (colon == null) return;
                 string eta = GameConfig.Duration(GameRules.TravelSeconds(colon, st));
                 ShowEvents(new List<string>
                 {
@@ -925,7 +932,7 @@ namespace GalacticTactics.UI
             }
             var b = UISkin.Button(row, Loc.T("CHOISIR"), () =>
             {
-                if (GameRules.Equip(s, Player, t, slot, id)) RebuildStarPanel();
+                if (Orders.Equip(s, t, slot, id)) RebuildStarPanel();
             }, fontSize: 26, wings: false);
             UIKit.Size(b, -1, 190);
             // Prix pour rééquiper les unités déjà construites (il suit leur nombre et l'argent disponible).
@@ -983,7 +990,7 @@ namespace GalacticTactics.UI
         void JoinSelectedFleet(FleetData target)
         {
             var f = ordering;
-            if (!GameRules.OrderJoin(s, f, target))
+            if (!Orders.OrderJoin(s, f, target))
             {
                 fleetWarning = Loc.T("Ce vaisseau colon part fonder une colonie : choisissez une autre cible");
                 fleetWarningTimer = 4f;
@@ -1003,14 +1010,14 @@ namespace GalacticTactics.UI
             var f = ordering;
             if (star != null)
             {
-                GameRules.OrderMove(f, star);
+                Orders.OrderMove(s, f, star);
             }
             else
             {
                 // N'importe où dans l'espace (un peu au-delà de la carte au maximum).
                 const float m = 20f;
                 var p = new Vector2(Mathf.Clamp(world.x, -m, s.width + m), Mathf.Clamp(world.y, -m, s.height + m));
-                GameRules.OrderMoveTo(f, p);
+                Orders.OrderMoveTo(s, f, p);
             }
             SelectFleet(null);
         }
@@ -1212,7 +1219,7 @@ namespace GalacticTactics.UI
                 {
                     var b = UISkin.Button(card.transform, GameConfig.Money(def.Cost), () =>
                     {
-                        if (GameRules.StartRadarUpgrade(Player)) radarSignature = null;
+                        if (Orders.StartRadarUpgrade(s)) radarSignature = null;
                     }, primary: true, fontSize: 28, wings: false);
                     b.interactable = GameRules.CanUpgradeRadar(e, out _);
                     UIKit.Size(b, -1, 240);
@@ -1408,18 +1415,18 @@ namespace GalacticTactics.UI
         {
             if (menuModal != null) return;
             speedBeforeMenu = app.Speed;
-            app.Speed = 0; // le jeu se met en pause pendant le menu
+            if (!s.multiplayer) app.Speed = 0; // le jeu se met en pause pendant le menu (pas en ligne : les autres jouent)
             RefreshSpeedButtons();
 
             var overlay = UIKit.Overlay(transform, new Color(0, 0, 0, 0.6f));
             menuModal = overlay.gameObject;
             var panel = UISkin.Panel(overlay.transform);
-            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(600, s.tutorial ? 610 : 726));
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(600, s.tutorial || s.multiplayer ? 610 : 726));
             var v = UIKit.VLayout(panel, UIMetrics.TouchGap, 0, TextAnchor.MiddleCenter);
             v.padding = new RectOffset(90, 90, 40, 40);
             UIKit.Size(UISkin.Text(panel.transform, Loc.T("MENU"), 44, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle, TextAnchor.MiddleCenter), 60);
             UIKit.Size(UISkin.Button(panel.transform, Loc.T("REPRENDRE"), CloseMenu, primary: true, fontSize: UIMetrics.TextButton), 100);
-            if (!s.tutorial) // le tutoriel n'est jamais sauvegardé
+            if (!s.tutorial && !s.multiplayer) // le tutoriel et les parties en ligne ne sont jamais sauvegardés
                 UIKit.Size(UISkin.Button(panel.transform, Loc.T("SAUVEGARDER"), () =>
                 {
                     SaveSystem.Save(s);
@@ -1427,7 +1434,7 @@ namespace GalacticTactics.UI
                     ShowEvents(new List<string> { Loc.T("Partie sauvegardée.") });
                 }, fontSize: UIMetrics.TextButton), 100);
             UIKit.Size(UISkin.Button(panel.transform, Loc.T("PARAMÈTRES"), () => SettingsScreen.Open(overlay.transform), fontSize: UIMetrics.TextButton), 100);
-            UIKit.Size(UISkin.Button(panel.transform, Loc.T(s.tutorial ? "QUITTER LE TUTORIEL" : "QUITTER VERS LE HUB"), () =>
+            UIKit.Size(UISkin.Button(panel.transform, Loc.T(s.tutorial ? "QUITTER LE TUTORIEL" : s.multiplayer ? "QUITTER LA PARTIE EN LIGNE" : "QUITTER VERS LE HUB"), () =>
             {
                 SaveSystem.Save(s);
                 app.ShowHub();
@@ -1440,7 +1447,7 @@ namespace GalacticTactics.UI
         {
             if (menuModal != null) Destroy(menuModal);
             menuModal = null;
-            app.Speed = speedBeforeMenu;
+            if (!s.multiplayer) app.Speed = speedBeforeMenu;
             RefreshSpeedButtons();
         }
 

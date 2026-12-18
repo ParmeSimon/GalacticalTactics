@@ -223,6 +223,20 @@ namespace GalacticTactics.Core
 
         public bool Owns(CosmeticDef d) => d != null && owned.Contains(d.Id);
 
+        /// <summary>Races débloquées (les races gratuites n'y sont pas : on les a toujours).</summary>
+        public List<string> races = new();
+
+        public bool OwnsRace(RaceDef r) => r != null && (r.Free || races.Contains(r.Id));
+
+        /// <summary>Débloque une race payante, pour toutes les parties (solo et en ligne).</summary>
+        public bool BuyRace(RaceDef r)
+        {
+            if (r == null || OwnsRace(r) || crystals < r.Price) return false;
+            crystals -= r.Price;
+            races.Add(r.Id);
+            return true;
+        }
+
         public CosmeticDef Equipped(CosmeticCategory c) =>
             equipped.Select(Cosmetics.Get).FirstOrDefault(d => d != null && d.Category == c);
 

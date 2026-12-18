@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GalacticTactics.Auth;
 using GalacticTactics.Core;
+using GalacticTactics.Net;
 using GalacticTactics.UI;
 using GalacticTactics.View;
 using UnityEngine;
@@ -38,7 +39,7 @@ namespace GalacticTactics
         public float Speed { get; set; } = 1f;
 
         /// <summary>Secondes de jeu par seconde réelle en vitesse x1 (x1 vaut l'ancienne vitesse x2).</summary>
-        const float TimeScale = 2f;
+        public const float TimeScale = GameConfig.TimeScale;
         /// <summary>Plus grand pas de simulation : au-delà, une image est découpée en plusieurs pas.</summary>
         const float MaxStep = 0.4f;
 
@@ -160,9 +161,19 @@ namespace GalacticTactics
 
         public void ShowModes() => SwitchScreen(MenuScreens.Modes(uiRoot, this));
         public void ShowNewGame() => SwitchScreen(NewGameScreen.Create(uiRoot, this));
+
+        /// <summary>Rouvre l'écran de nouvelle partie sur un peuple (après l'achat de ce peuple, par exemple).</summary>
+        public void ShowNewGame(bool tutorial, string raceId)
+        {
+            var screen = NewGameScreen.Create(uiRoot, this, tutorial);
+            SwitchScreen(screen);
+            screen.GetComponent<NewGameScreen>().Show(raceId);
+        }
         public void ShowLoad() => SwitchScreen(MenuScreens.Load(uiRoot, this));
         public void ShowTutorial() => SwitchScreen(NewGameScreen.Create(uiRoot, this, tutorial: true));
-        public void ShowShop(ShopScreen.Tab tab) => SwitchScreen(ShopScreen.Create(uiRoot, this, tab));
+        public void ShowMultiplayer() => SwitchScreen(MultiplayerScreen.Create(uiRoot, this));
+        /// <summary>back : où mène RETOUR (et l'achat d'un peuple), par exemple le salon en ligne ; l'accueil sinon.</summary>
+        public void ShowShop(ShopScreen.Tab tab, System.Action back = null) => SwitchScreen(ShopScreen.Create(uiRoot, this, tab, back));
 
         static readonly Rect HubArea = new(-40, -22, 80, 44);
 
@@ -190,7 +201,8 @@ namespace GalacticTactics
             if (Loading) return; // le temps de la partie ne démarre qu'une fois l'écran de chargement terminé
 
             // Simulation en temps réel (pas plus de 0,1 s réelle par image pour éviter les sauts), par pas de MaxStep au plus.
-            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f) * Speed * TimeScale;
+            float speed = state.multiplayer ? GameConfig.OnlineSpeed : Speed; // en ligne : vitesse fixe, la même que le serveur
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f) * speed * TimeScale;
             for (; dt > 0f; dt -= MaxStep) GameRules.Tick(state, Mathf.Min(dt, MaxStep), pendingEvents);
 
             // Radar : recalculé 5 fois par seconde.
@@ -201,6 +213,7 @@ namespace GalacticTactics
                 visibility.Update(pendingEvents);
             }
 
+            if (state.replica) DropRepeatedEvents();
             if (pendingEvents.Count > 0)
             {
                 hud.ShowEvents(new System.Collections.Generic.List<string>(pendingEvents));
@@ -215,16 +228,60 @@ namespace GalacticTactics
             }
         }
 
-        // ---------------- Partie ----------------
-
-        public void StartNewGame(GameSetup setup)
+        /// <summary>
+        /// Invité d'une partie en ligne : un instantané de l'hôte peut ramener la copie un peu en arrière, et la même
+        /// production se terminer deux fois de suite. La même notification n'est pas répétée dans les secondes qui suivent.
+        /// </summary>
+        void DropRepeatedEvents()
         {
-            if (Loading) return;
-            loading = StartCoroutine(CreateGame(setup));
+            float now = Time.unscaledTime;
+            pendingEvents.RemoveAll(e => recentlyShown.TryGetValue(e, out float at) && now - at < 6f);
+            foreach (var e in pendingEvents) recentlyShown[e] = now;
+            if (recentlyShown.Count > 200) recentlyShown.Clear();
         }
 
+        readonly System.Collections.Generic.Dictionary<string, float> recentlyShown = new();
+
+        // ---------------- Partie ----------------
+
+        /// <summary>created : appelé dès que la galaxie existe, avant son ouverture (l'hôte d'une partie en ligne l'envoie).</summary>
+        public void StartNewGame(GameSetup setup, System.Action<GameState> created = null)
+        {
+            if (Loading) return;
+            loading = StartCoroutine(CreateGame(setup, created));
+        }
+
+        /// <summary>En ligne : la partie reçue du serveur s'ouvre derrière l'écran de chargement.</summary>
+        public void JoinOnlineGame(GameState s)
+        {
+            if (Loading) CancelLoading();
+            loading = StartCoroutine(OpenReceived(s));
+        }
+
+        IEnumerator OpenReceived(GameState s)
+        {
+            loadingScreen = LoadingScreen.Create(uiRoot, Loc.T("CONNEXION À LA PARTIE"));
+            loadingScreen.Report(0.5f, Loc.T("Réception de la galaxie"));
+            yield return null;
+            yield return OpenGame(s);
+            if (s.gameTime < 30) Welcome(s); // une partie reprise n'a plus son vaisseau colon de départ
+        }
+
+        /// <summary>Partie en ligne perdue (réseau) : retour au hub avec l'explication.</summary>
+        public void OnlineGameLost(string reason)
+        {
+            ShowHub();
+            if (!string.IsNullOrEmpty(reason)) MultiplayerScreen.Notice((RectTransform)currentScreen.transform, reason);
+        }
+
+        void Welcome(GameState s) => hud.ShowEvents(new System.Collections.Generic.List<string>
+        {
+            Loc.F("Bienvenue, Commandant. Votre capitale est {0}.", s.Star(s.Player.capitalStarId).name),
+            Loc.T("Un vaisseau colon attend vos ordres en orbite."),
+        });
+
         /// <summary>Nouvelle partie : la galaxie se calcule sur un autre fil, l'écran de chargement reste fluide.</summary>
-        IEnumerator CreateGame(GameSetup setup)
+        IEnumerator CreateGame(GameSetup setup, System.Action<GameState> created)
         {
             loadingScreen = LoadingScreen.Create(uiRoot, Loc.T("CRÉATION DE LA GALAXIE"));
             loadingScreen.Report(0.06f, Loc.T("Formation des étoiles"));
@@ -248,12 +305,9 @@ namespace GalacticTactics
             }
             var s = task.Result;
             SaveSystem.Save(s);
+            created?.Invoke(s);
             yield return OpenGame(s);
-            hud.ShowEvents(new System.Collections.Generic.List<string>
-            {
-                Loc.F("Bienvenue, Commandant. Votre capitale est {0}.", s.Star(s.Player.capitalStarId).name),
-                Loc.T("Un vaisseau colon attend vos ordres en orbite."),
-            });
+            Welcome(s);
         }
 
         /// <summary>Fin du chargement : la carte se construit derrière l'écran, puis il s'efface et la partie démarre.</summary>
@@ -329,6 +383,7 @@ namespace GalacticTactics
 
         void ExitGame()
         {
+            OnlineGame.End(); // quitter une partie en ligne (ou son salon) : la session aussi
             CancelLoading();
             if (hud != null) Destroy(hud.gameObject);
             if (galaxy != null) Destroy(galaxy.gameObject);

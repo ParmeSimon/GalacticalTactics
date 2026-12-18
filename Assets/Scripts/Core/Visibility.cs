@@ -34,7 +34,7 @@ namespace GalacticTactics.Core
         public bool IsFleetVisible(FleetData f) => visibleFleets.Contains(f.id);
 
         /// <summary>Le radar de cette planète sert-il au joueur ? Les siennes, et celles de ses alliés qui les partagent.</summary>
-        public bool GivesRadar(StarData st) => st.ownerId == s.playerEmpireId || s.Empire(st.ownerId) is { relation: Relation.Alliance };
+        public bool GivesRadar(StarData st) => st.ownerId == s.playerEmpireId || (st.IsOwned && Diplomacy.Allied(s, s.playerEmpireId, st.ownerId));
 
         public IEnumerable<(Vector2 pos, float r)> Sources => sources;
 

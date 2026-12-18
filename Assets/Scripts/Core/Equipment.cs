@@ -183,7 +183,7 @@ namespace GalacticTactics.Core
         public static int SpeedClass(EmpireData e, UnitType t)
         {
             var u = GameConfig.Units[t];
-            return u.SpeedClass + (u.IsShip ? RaceCatalog.Of(e).ShipSpeedBonus : 0) + Mounted(e, u).Sum(m => m.def.Speed);
+            return Math.Max(1, u.SpeedClass + (u.IsShip ? RaceCatalog.Of(e).ShipSpeedBonus : 0) + Mounted(e, u).Sum(m => m.def.Speed));
         }
 
         /// <summary>Le modèle porte-t-il un module d'invisibilité ?</summary>

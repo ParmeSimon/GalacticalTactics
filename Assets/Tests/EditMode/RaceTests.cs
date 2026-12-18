@@ -23,7 +23,7 @@ namespace GalacticTactics.Tests
         static GameState Neutral(string race)
         {
             var s = New(race);
-            s.Player.raceId = "vex";
+            s.Player.raceId = RaceCatalog.NoneId; // aucun modificateur
             return s;
         }
 
@@ -86,7 +86,7 @@ namespace GalacticTactics.Tests
             var f = s.fleets.First(x => x.ownerId == s.playerEmpireId);
             float fast = GameRules.FleetSpeed(f);
             int cls = GameRules.SpeedClass(f);
-            s.Player.raceId = "vex";
+            s.Player.raceId = RaceCatalog.NoneId;
             Assert.AreEqual(GameRules.SpeedClass(f) + r.ShipSpeedBonus, cls);
             Assert.Greater(fast, GameRules.FleetSpeed(f));
         }

@@ -33,4 +33,12 @@ __pycache__/
 /Tools/tests/bin/
 /Tools/tests/obj/
 /Tools/tests/TestResults/
+
+# Serveur des parties en ligne (dotnet) : projets suivis, pas leurs sorties ni leurs données
+!/Server/**/*.csproj
+/Server/**/bin/
+/Server/**/obj/
+/Server/**/TestResults/
+/Server/data/
+/Server/**/data/
 /Tools/art/galerie_vaisseaux.blend*

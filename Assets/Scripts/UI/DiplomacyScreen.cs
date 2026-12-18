@@ -70,7 +70,7 @@ namespace GalacticTactics.UI
         readonly Dictionary<Treaty, Tile> tiles = new();
         readonly List<(Button button, Text label, long money)> gifts = new();
         Text treasury, warHint;
-        GameObject warButton, warNote, modal;
+        GameObject warButton, warNote, modal, gauge;
         Image flash;
         float flashTime;
 
@@ -97,6 +97,11 @@ namespace GalacticTactics.UI
 
         IEnumerable<EmpireData> Known => Diplomacy.Known(s);
 
+        /// <summary>En ligne : cet empire est dirigé par un autre joueur (pas d'opinion ni de dirigeant de l'IA).</summary>
+        bool Human(EmpireData e) => Diplomacy.IsHuman(s, e);
+
+        /// <summary>Nom court sous une tête : le commandant pour un joueur, le peuple sinon.</summary>
+        string ShortName(EmpireData e) => Human(e) ? e.commander : Loc.T(e.name);
         // ---------------------------------------------------------------- Construction
 
         void Build()
@@ -398,6 +403,7 @@ namespace GalacticTactics.UI
         {
             var box = UIKit.NewRect(parent, "Opinion");
             UIKit.Size(box, 140);
+            gauge = box.gameObject;
             opinionText = Line(box, 0, 36, 30, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleLeft);
             deltaText = Line(box, 0, 36, 34, UIKit.Good, UISkin.FontBold, TextAnchor.MiddleCenter, 110);
             trendText = Line(box, 0, 36, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleRight);
@@ -504,7 +510,7 @@ namespace GalacticTactics.UI
             heads.Clear();
             foreach (var e in Known) AddHead(e);
             foreach (var e in s.empires)
-                if (!e.isPlayer && !e.met) AddHead(null);
+                if (e.id != s.playerEmpireId && !e.met) AddHead(null);
             SpreadList();
         }
 
@@ -557,7 +563,7 @@ namespace GalacticTactics.UI
             UIKit.Stretch(h.frame.rectTransform);
             if (e != null)
             {
-                h.name = UISkin.Text(box, Loc.T(e.name), UIMetrics.TextMin, Color.white, UISkin.FontBold, TextAnchor.LowerCenter);
+                h.name = UISkin.Text(box, ShortName(e), UIMetrics.TextMin, Color.white, UISkin.FontBold, TextAnchor.LowerCenter);
                 h.name.horizontalOverflow = HorizontalWrapMode.Overflow;
                 UIKit.Stretch(h.name.rectTransform, 0, 15, 0, 60);
                 Shade(h.name);
@@ -593,8 +599,11 @@ namespace GalacticTactics.UI
         {
             Relation.Guerre => UIKit.Bad,
             Relation.Paix => UIKit.Good,
+            Relation.Neutre => Neutral,
             _ => Allied,
         };
+
+        static readonly Color Neutral = new(0.78f, 0.74f, 0.62f);
 
         static Color OpinionColor(float o) => o <= -15 ? UIKit.Bad : o < 15 ? UISkin.TextSteel : UIKit.Good;
 
@@ -615,10 +624,11 @@ namespace GalacticTactics.UI
             var h = new HashCode();
             foreach (var e in s.empires)
             {
-                if (e.isPlayer || !e.met) continue;
+                if (e.id == s.playerEmpireId || !e.met) continue;
                 h.Add(e.id);
                 h.Add((int)e.relation);
                 h.Add((int)e.offer);
+                h.Add((int)Diplomacy.Pending(s, e));
                 h.Add(Diplomacy.IsAlive(s, e));
             }
             if (selected == null) return h.ToHashCode();
@@ -685,13 +695,14 @@ namespace GalacticTactics.UI
             portrait.color = alive ? Color.white : new Color(0.48f, 0.52f, 0.60f);
             emblem.sprite = UISkin.Sprite("emblem_" + e.raceId);
             emblem.color = alive ? Color.white : new Color(0.5f, 0.52f, 0.56f);
+            bool human = Human(e);
             peopleName.text = Loc.T(e.name).ToUpperInvariant();
             peopleName.color = Color.Lerp(race.Color, Color.white, 0.45f);
             pill.color = alive ? RelationColor(e.relation) : Locked;
             pillText.text = alive ? Diplomacy.Name(e.relation).ToUpperInvariant() : Loc.T("VAINCUS");
             pillText.color = Color.Lerp(pill.color, Color.white, 0.25f);
-            leaderName.text = DiplomacyDialogue.LeaderName(e.raceId);
-            leaderTitle.text = DiplomacyDialogue.LeaderTitle(e.raceId);
+            leaderName.text = human ? e.commander : DiplomacyDialogue.LeaderName(e.raceId);
+            leaderTitle.text = human ? Loc.T("Commandant (joueur)") : DiplomacyDialogue.LeaderTitle(e.raceId);
 
             offerCard.SetActive(alive && e.offer != Treaty.Aucun);
             offerSeconds = -1;
@@ -712,6 +723,7 @@ namespace GalacticTactics.UI
             int n = KnownPlanets(e);
             planets.text = n > 1 ? Loc.F("{0} planètes repérées", n) : Loc.T(n == 1 ? "1 planète repérée" : "Aucune planète repérée");
 
+            gauge.SetActive(!human); // un joueur n'a pas d'opinion chiffrée : il répond lui-même
             float natural = Diplomacy.NaturalOpinion(s, e);
             trendText.text = Mathf.Abs(natural - e.opinion) < 1 ? Loc.T("Stable") : Loc.F("Tend vers {0:+0;-0;0}", natural);
             Anchor(trendMark, natural, 0);
@@ -729,6 +741,7 @@ namespace GalacticTactics.UI
             {
                 button.interactable = Diplomacy.CanGive(s, e, money);
                 string effect = s.Player.money < money ? Loc.T("Fonds insuffisants")
+                    : human ? Loc.T("virement")
                     : e.distrust > 0 ? Loc.F("rancune -{0:0.#} min", Diplomacy.Forgiveness(e, money)) : Loc.F("opinion +{0:0}", Diplomacy.GiftEffect(e, money));
                 if (button.interactable) effect = $"<color=#{UIKit.Hex(UIKit.Good)}>{effect}</color>";
                 label.text = $"{GameConfig.Money(money)}\n<size={UIMetrics.TextMin}>{effect}</size>";
@@ -737,11 +750,13 @@ namespace GalacticTactics.UI
             bool war = e.relation == Relation.Guerre;
             warButton.SetActive(!war);
             warNote.SetActive(war);
-            bool ready = e.distrust <= 0 && (e.offer == Treaty.Paix || Math.Round(e.opinion) >= peace);
+            bool ready = e.distrust <= 0 && (human || e.offer == Treaty.Paix || Math.Round(e.opinion) >= peace);
             warHint.color = ready ? UIKit.Gold : SoftRed;
             int missing = peace - (int)Math.Round(e.opinion);
             warHint.text = e.distrust > 0 ? Loc.F("Vous les avez trahis : aucun accord avant {0}. L'argent réduit ce délai.", Minutes(e.distrust))
                 : e.offer == Treaty.Paix ? Loc.T("Acceptez leur proposition pour cesser les combats.")
+                : human && Diplomacy.Pending(s, e) == Treaty.Paix ? Loc.T("Votre proposition de paix attend sa réponse.")
+                : human ? Loc.T("Proposez la paix : ce commandant devra l'accepter.")
                 : missing <= 0 ? Loc.T("Ils sont prêts à signer la paix.")
                 : Loc.F(missing > 1 ? "Pour obtenir la paix, il manque {0} points d'opinion." : "Pour obtenir la paix, il manque {0} point d'opinion.", missing);
         }
@@ -777,7 +792,8 @@ namespace GalacticTactics.UI
         void RefreshTile(EmpireData e, Treaty t, Tile tile)
         {
             bool offered = e.offer == t, signed = Diplomacy.IsSigned(e, t), can = offered || Diplomacy.CanPropose(s, e, t, out _);
-            bool needsPeace = t != Treaty.Paix && e.relation == Relation.Guerre, open = signed || can;
+            bool needsPeace = t != Treaty.Paix && !Diplomacy.IsSigned(e, Treaty.Paix), open = signed || can;
+            bool sent = Diplomacy.Pending(s, e) == t;
             var accent = signed ? UIKit.Good : can ? UIKit.Gold : Locked;
             tile.frame.sprite = UISkin.Sprite(signed ? "diplo_cadre_signe" : can ? "diplo_cadre_possible" : "diplo_cadre_verrou");
             tile.icon.color = accent;
@@ -785,6 +801,7 @@ namespace GalacticTactics.UI
             tile.effect.color = open ? UISkin.TextSteel : UISkin.TextDim;
             tile.state.color = open ? accent : SoftRed;
             tile.state.text = signed ? Loc.T("EN VIGUEUR") : offered ? Loc.T("ACCEPTER") : can ? Loc.T("PROPOSER")
+                : sent ? Loc.T("ENVOYÉE") : Human(e) && Diplomacy.Pending(s, e) != Treaty.Aucun && !needsPeace ? Loc.T("En attente")
                 : needsPeace ? Loc.T("Paix d'abord") : e.distrust > 0 ? Loc.F("Dans {0}", Minutes(e.distrust)) : Loc.F("Opinion {0:+0;-0;0}", Diplomacy.Required(s, e, t));
             tile.stateIcon.gameObject.SetActive(signed || !can);
             tile.stateIcon.sprite = UISkin.Sprite(signed ? "diplo_coche" : "lock");
@@ -795,10 +812,26 @@ namespace GalacticTactics.UI
 
         void Say(DiploEvent ev)
         {
-            speech.text = DiplomacyDialogue.Line(s, selected, ev);
+            speech.text = Human(selected) ? HumanLine(selected, ev) : DiplomacyDialogue.Line(s, selected, ev);
             typed = 0;
             talking = true;
             typewriter.Show(0);
+        }
+
+        /// <summary>Face à un autre joueur, la bulle résume la situation au lieu de faire parler un dirigeant.</summary>
+        string HumanLine(EmpireData e, DiploEvent ev)
+        {
+            var pending = Diplomacy.Pending(s, e);
+            if (!Diplomacy.IsAlive(s, e)) return Loc.F("{0} a perdu sa dernière planète.", e.commander);
+            if (e.offer != Treaty.Aucun) return Loc.F("{0} vous propose {1}. À vous de répondre.", e.commander, Diplomacy.Name(e.offer));
+            if (pending != Treaty.Aucun) return Loc.F("Vous avez proposé {0} à {1}. La proposition attend sa réponse.", Diplomacy.Name(pending), e.commander);
+            if (ev == DiploEvent.Cadeau) return Loc.F("{0} a reçu votre virement.", e.commander);
+            return e.relation switch
+            {
+                Relation.Guerre => Loc.F("Vous êtes en guerre contre {0}. Proposez la paix pour cesser les combats.", e.commander),
+                Relation.Neutre => Loc.F("{0} commande les {1}. Ni guerre ni accord entre vous pour l'instant.", e.commander, Loc.T(e.name)),
+                _ => Loc.F("{0} commande les {1}. Vos accords tiennent.", e.commander, Loc.T(e.name)),
+            };
         }
 
         /// <summary>Après une action : le dirigeant répond et l'opinion gagnée ou perdue s'affiche.</summary>
@@ -818,14 +851,14 @@ namespace GalacticTactics.UI
         void Answer(bool accept)
         {
             float before = selected.opinion;
-            if (Diplomacy.Answer(s, selected, accept)) React(accept ? DiploEvent.Accepte : DiploEvent.PropositionRefusee, before);
+            if (Orders.Answer(s, selected, accept)) React(accept ? DiploEvent.Accepte : DiploEvent.PropositionRefusee, before);
             else Refresh();
         }
 
         void Give(long money)
         {
             float before = selected.opinion;
-            if (Diplomacy.Give(s, selected, money)) React(DiploEvent.Cadeau, before);
+            if (Orders.Give(s, selected, money)) React(DiploEvent.Cadeau, before);
         }
 
         void Tap(Treaty t)
@@ -834,8 +867,9 @@ namespace GalacticTactics.UI
             if (Diplomacy.IsSigned(e, t)) return;
             if (e.offer == t) { Answer(true); return; }
             float before = e.opinion;
-            if (Diplomacy.Propose(s, e, t)) React(DiploEvent.Accepte, before);
-            else if (t != Treaty.Paix && e.relation == Relation.Guerre) Flash(tiles[Treaty.Paix].flash); // montre ce qu'il faut signer d'abord
+            bool human = Human(e);
+            if (Orders.Propose(s, e, t)) React(human && !Diplomacy.IsSigned(e, t) ? DiploEvent.Accueil : DiploEvent.Accepte, before);
+            else if (t != Treaty.Paix && !Diplomacy.IsSigned(e, Treaty.Paix)) Flash(tiles[Treaty.Paix].flash); // montre ce qu'il faut signer d'abord
             else Say(DiploEvent.Refuse);
         }
 
@@ -849,19 +883,24 @@ namespace GalacticTactics.UI
         {
             var e = selected;
             if (!Diplomacy.CanDeclareWar(s, e)) return;
-            bool ally = e.relation == Relation.Alliance;
-            string broken = Loc.T(e.trade
+            bool ally = e.relation == Relation.Alliance, neutral = e.relation == Relation.Neutre;
+            string broken = Loc.T(neutral ? "Vos flottes pourront attaquer leurs planètes, et les leurs les vôtres."
+                : e.trade
                 ? ally ? "L'alliance et l'accord commercial seront rompus." : "La paix et l'accord commercial seront rompus."
                 : ally ? "L'alliance sera rompue." : "La paix sera rompue.");
+            string after = neutral
+                ? Human(e) ? Loc.F("{0} devra accepter la paix pour que les combats cessent.", e.commander)
+                           : Loc.F("Les {0} vous en voudront, mais ce n'est pas une trahison.", Loc.T(e.name))
+                : Loc.F("Les {0} ne vous feront plus confiance avant très longtemps, et les autres peuples se méfieront de vous.", Loc.T(e.name));
             var box = OpenModal(Loc.T("DÉCLARER LA GUERRE ?"), 440, "diplo_guerre", UIKit.Bad,
-                $"<color=#{UIKit.Hex(SoftRed)}>{broken}</color>\n" + Loc.F("Les {0} ne vous feront plus confiance avant très longtemps, et les autres peuples se méfieront de vous.", Loc.T(e.name)));
+                $"<color=#{UIKit.Hex(SoftRed)}>{broken}</color>\n" + after);
             var row = ModalButtons(box);
             UIKit.Size(UISkin.Button(row, Loc.T("ANNULER"), CloseModal, fontSize: 28, wings: false), -1, -1, 1);
             var yes = UISkin.Button(row, Loc.T("CONFIRMER LA GUERRE"), () =>
             {
                 CloseModal();
                 float before = e.opinion;
-                if (Diplomacy.DeclareWar(s, e)) React(DiploEvent.GuerreDeclaree, before);
+                if (Orders.DeclareWar(s, e)) React(DiploEvent.GuerreDeclaree, before);
             }, fontSize: 28, wings: false);
             Redden(yes);
             UIKit.Size(yes, -1, -1, 1.35f);

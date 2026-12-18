@@ -1,0 +1,29 @@
+# Serveur + Caddy (HTTPS automatique avec Let's Encrypt : obligatoire pour l'iPhone, qui exige wss://).
+# Sur le serveur loué, dans le dossier du dépôt :
+#   DOMAIN=jeu.mondomaine.fr docker compose -f Server/docker-compose.yml up -d --build
+services:
+  game:
+    build:
+      context: ..
+      dockerfile: Server/Dockerfile
+    restart: unless-stopped
+    environment:
+      - GT_UNITY_PROJECT_ID=${GT_UNITY_PROJECT_ID:-}
+    volumes:
+      - game-data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN:?indiquez votre nom de domaine, par exemple DOMAIN=jeu.mondomaine.fr}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - game
+volumes:
+  game-data:
+  caddy-data:

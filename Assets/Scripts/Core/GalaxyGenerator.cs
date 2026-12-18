@@ -28,10 +28,15 @@ namespace GalacticTactics.Core
                 mapSize = setup.mapSize,
                 width = size.Dimensions.x,
                 height = size.Dimensions.y,
+                multiplayer = setup.players != null,
             };
 
+            // Les humains : le joueur seul, ou chaque commandant d'une partie en ligne (la carte s'agrandit au besoin).
+            var humans = setup.players != null && setup.players.Count > 0
+                ? setup.players
+                : new List<PlayerSlot> { new() { raceId = setup.playerRaceId } };
             PlaceStars(state, setup.starCount > 0 ? setup.starCount : size.Stars, rng);
-            CreateEmpires(state, setup.playerRaceId, size.Empires, rng, onEmpire);
+            CreateEmpires(state, humans, Math.Max(size.Empires, humans.Count), rng, onEmpire);
             Constellations.Assign(state, rng); // noms « Sol 1 », « Orion 4 »… une fois les capitales placées
             return state;
         }
@@ -108,12 +113,32 @@ namespace GalacticTactics.Core
             return StarClass.Bleue;
         }
 
-        static void CreateEmpires(GameState s, string playerRaceId, int count, System.Random rng, Action<int, int> onEmpire)
+        /// <summary>Couleurs de repli quand deux empires de la même race se partagent la carte.</summary>
+        static readonly Color[] SpareColors =
+        {
+            new(0.95f, 0.85f, 0.25f), new(0.25f, 0.85f, 0.95f), new(0.95f, 0.35f, 0.75f), new(0.45f, 0.95f, 0.35f),
+            new(0.95f, 0.55f, 0.15f), new(0.6f, 0.45f, 0.95f), new(0.9f, 0.9f, 0.9f), new(0.55f, 0.3f, 0.15f),
+        };
+
+        /// <summary>La couleur de la race, ou la plus éloignée des couleurs déjà prises si elle est trop proche de l'une d'elles.</summary>
+        static Color DistinctColor(Color wanted, List<Color> taken)
+        {
+            static float Gap(Color a, Color b) => (a.r - b.r) * (a.r - b.r) + (a.g - b.g) * (a.g - b.g) + (a.b - b.b) * (a.b - b.b);
+            float Nearest(Color c) => taken.Count == 0 ? float.MaxValue : taken.Min(t => Gap(c, t));
+            if (Nearest(wanted) > 0.05f) return wanted;
+            return SpareColors.OrderByDescending(Nearest).First();
+        }
+
+        static void CreateEmpires(GameState s, List<PlayerSlot> humans, int count, System.Random rng, Action<int, int> onEmpire)
         {
             var diff = DifficultyCatalog.Get(s.difficulty);
-            // Le joueur et des rivaux tirés au hasard parmi les autres races (toutes sur une grande carte).
-            var races = new List<RaceDef> { RaceCatalog.Get(playerRaceId) };
-            races.AddRange(RaceCatalog.All.Where(r => r.Id != playerRaceId).OrderBy(_ => rng.Next()).Take(count - 1));
+            // Les humains (en ligne, plusieurs commandants peuvent jouer la même race), puis des rivaux tirés au hasard
+            // parmi les autres races, et parmi toutes si la carte a plus de places que de races.
+            var races = humans.Select(h => RaceCatalog.Get(h.raceId)).ToList();
+            var rivals = RaceCatalog.All.Where(r => !races.Contains(r)).OrderBy(_ => rng.Next()).ToList();
+            while (races.Count + rivals.Count < count) rivals.AddRange(RaceCatalog.All.OrderBy(_ => rng.Next()));
+            races.AddRange(rivals.Take(count - races.Count));
+            var colors = new List<Color>();
 
             // Points de départ régulièrement espacés sur un anneau (en proportion de la carte) : personne ne
             // commence coincé au centre, qui reste une zone libre à conquérir. Rotation et ordre tirés au hasard.
@@ -137,18 +162,24 @@ namespace GalacticTactics.Core
                 used.Add(capital.id);
 
                 var race = races[i];
-                bool isPlayer = i == 0;
+                bool isPlayer = i < humans.Count;
                 var empire = new EmpireData
                 {
                     id = i,
                     name = race.NameFr,
                     raceId = race.Id,
-                    color = race.Color,
+                    color = DistinctColor(race.Color, colors),
                     money = isPlayer ? diff.StartMoney : diff.AiStartMoney,
                     isPlayer = isPlayer,
+                    playerId = isPlayer ? humans[i].playerId : null,
+                    commander = isPlayer ? humans[i].name : null,
                     capitalStarId = capital.id,
                     aiTimer = i * 0.7f, // les rivaux ne réfléchissent pas tous à la même image
+                    // On découvre les autres peuples en neutres ; les empires de l'IA restent en guerre entre eux
+                    // (en ligne, les relations sont par paire : GameState.bonds).
+                    relation = Relation.Neutre,
                 };
+                colors.Add(empire.color);
                 empire.techs.AddRange(Research.StartingTechs);
                 s.empires.Add(empire);
 

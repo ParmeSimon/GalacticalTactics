@@ -383,7 +383,7 @@ namespace GalacticTactics.UI
                     ? Loc.F("En construction : {0:0} %  •  reste {1}", q.Ratio * 100, GameConfig.Duration(GameRules.SecondsLeft(st, q)))
                     : Loc.T("En attente dans la file de production")));
                 if (!GameRules.IsColonyCentre(q)) // le centre d'une nouvelle colonie ne s'annule pas
-                    UIKit.Size(UISkin.Button(infoContent, Loc.T("ANNULER LE CHANTIER"), () => { GameRules.CancelProduction(s, st, q); selectedSite = null; RebuildObjects(); }, fontSize: 26, wings: false), UIMetrics.MinTouch, 320);
+                    UIKit.Size(UISkin.Button(infoContent, Loc.T("ANNULER LE CHANTIER"), () => { Orders.CancelProduction(s, st, q); selectedSite = null; RebuildObjects(); }, fontSize: 26, wings: false), UIMetrics.MinTouch, 320);
                 UIKit.Size(UISkin.Button(infoContent, Loc.T("FERMER"), ClearSelection, fontSize: 26, wings: false), UIMetrics.MinTouch, 170);
                 return;
             }
@@ -407,7 +407,7 @@ namespace GalacticTactics.UI
                     long refund = (long)(def.Cost * GameRules.DemolishRefund);
                     UIKit.Size(UISkin.Button(infoContent, Loc.F("DÉMOLIR  +{0}", GameConfig.Money(refund)), () =>
                     {
-                        GameRules.Demolish(s, st, index);
+                        Orders.Demolish(s, st, index);
                         selectedIndex = -1;
                         RebuildObjects();
                     }, fontSize: 26, wings: false), UIMetrics.MinTouch, 320);
@@ -461,7 +461,7 @@ namespace GalacticTactics.UI
         {
             if (placing == null) return;
             var type = placing.Value;
-            if (!GameRules.Build(s, st, type, ghostAt)) { UpdateGhost(); return; }
+            if (!Orders.Build(s, st, type, ghostAt)) { UpdateGhost(); return; }
             CancelPlacement();
             RebuildObjects();
         }

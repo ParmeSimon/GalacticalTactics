@@ -16,7 +16,11 @@ namespace GalacticTactics.Core
         /// <summary>Comment jouer ce peuple : ce que ses traits changent en partie (tutoriel). Races jouables seulement.</summary>
         public string Specialty { get => Loc.T(specialty); set => specialty = value; }
         public Color Color;
+        /// <summary>Jouable sans achat. Les autres races se débloquent dans la boutique (Price, en Cristaux).</summary>
         public bool Playable;
+        /// <summary>Prix en Cristaux pour jouer cette race (0 : gratuite). Voir CosmeticProfile.BuyRace.</summary>
+        public int Price;
+        public bool Free => Price <= 0;
 
         // ---- Modificateurs (1 = aucun effet) ----
         public float IncomeMultiplier = 1f;         // tous les revenus : impôts et bâtiments
@@ -54,12 +58,14 @@ namespace GalacticTactics.Core
     }
 
     /// <summary>
-    /// Les 7 races de la galaxie. 3 sont jouables, les 4 autres ne sont jouées que par l'IA.
-    /// Noms, textes et traits sont provisoires. Les modificateurs s'appliquent aussi bien au joueur qu'à l'IA ;
-    /// les 4 races non jouables n'en ont pas encore.
+    /// Les 7 races de la galaxie. 3 sont jouables d'office, les 4 autres s'achètent dans la boutique (RacePrice Cristaux).
+    /// Noms, textes et traits sont provisoires. Les modificateurs s'appliquent aussi bien au joueur qu'à l'IA.
     /// </summary>
     public static class RaceCatalog
     {
+        /// <summary>Prix d'une race à débloquer (comme un cosmétique légendaire).</summary>
+        public const int RacePrice = 1600;
+
         public static readonly List<RaceDef> All = new()
         {
             new RaceDef
@@ -100,40 +106,60 @@ namespace GalacticTactics.Core
             },
             new RaceDef
             {
-                Id = "vex", Name = "Vex", Color = new Color(0.5f, 0.95f, 0.45f),
+                Id = "vex", Name = "Vex", Color = new Color(0.5f, 0.95f, 0.45f), Price = RacePrice,
+                TankCostMultiplier = 0.8f, GarrisonMultiplier = 1.1f, DiplomacyBonus = -15,
                 Tagline = "L'essaim",
                 Lore = "Une conscience unique guide des milliards d'individus. Les Vex se multiplient sans " +
                        "relâche et dévorent les mondes qu'ils colonisent.",
+                Specialty = "Invasion en masse. Vos blindés coûtent 20 % de moins et vos garnisons sont 10 % plus fortes : " +
+                            "submergez les planètes voisines. Les autres peuples se méfient de l'essaim : " +
+                            "leur opinion de vous est plus basse et la paix plus difficile à obtenir.",
             },
             new RaceDef
             {
-                Id = "orrhun", Name = "Orrhun", Color = new Color(0.9f, 0.58f, 0.32f),
+                Id = "orrhun", Name = "Orrhun", Color = new Color(0.9f, 0.58f, 0.32f), Price = RacePrice,
+                GarrisonMultiplier = 1.2f, StationMultiplier = 1.3f, ShipSpeedBonus = -1,
                 Tagline = "Colosses minéraux",
                 Lore = "Géants de roche à la longévité millénaire. Lents à s'éveiller, presque impossibles à arrêter.",
+                Specialty = "Forteresses. Vos garnisons sont 20 % plus fortes et vos stations de défense 30 % : " +
+                            "vos planètes résistent aux pires assauts. Vos vaisseaux sont plus lents : " +
+                            "avancez de proche en proche et tenez ce que vous prenez.",
             },
             new RaceDef
             {
-                Id = "nysseen", Name = "Nysséens", Color = new Color(0.78f, 0.55f, 1f),
+                Id = "nysseen", Name = "Nysséens", Color = new Color(0.78f, 0.55f, 1f), Price = RacePrice,
+                RadarMultiplier = 1.3f, DiplomacyBonus = 10, IncomeMultiplier = 0.9f,
                 Tagline = "Enfants des nébuleuses",
                 Lore = "Créatures d'énergie pure nées au cœur des nébuleuses. Nul ne connaît leurs véritables intentions.",
+                Specialty = "Renseignement et intrigue. Vos radars portent 30 % plus loin et les autres peuples vous apprécient " +
+                            "davantage : voyez venir les attaques et signez des accords. Vos revenus sont 10 % plus bas : " +
+                            "le commerce avec vos voisins compense.",
             },
             new RaceDef
             {
-                Id = "synthari", Name = "Synthari", Color = new Color(0.78f, 0.84f, 0.92f),
+                Id = "synthari", Name = "Synthari", Color = new Color(0.78f, 0.84f, 0.92f), Price = RacePrice,
+                StationMultiplier = 1.2f, IncomeMultiplier = 1.05f, DiplomacyBonus = -20,
                 Tagline = "Machines dissidentes",
                 Lore = "Machines ayant renversé leurs créateurs, les Synthari considèrent la vie organique " +
                        "comme une anomalie à corriger.",
+                Specialty = "Efficacité froide. Vos revenus sont 5 % plus hauts et vos stations de défense 20 % plus fortes. " +
+                            "Les peuples organiques vous détestent : leur opinion de vous est bien plus basse, " +
+                            "comptez sur vos défenses plutôt que sur les traités.",
             },
         };
 
+        /// <summary>Race sans aucun modificateur (tests : comparer une race à « pas de race »). Absente de All.</summary>
+        public const string NoneId = "aucune";
+
         public static RaceDef Get(string id)
         {
+            if (id == NoneId) return Neutral;
             foreach (var r in All)
                 if (r.Id == id) return r;
             return All[0];
         }
 
-        static readonly RaceDef Neutral = new();
+        static readonly RaceDef Neutral = new() { Id = NoneId };
 
         /// <summary>Race d'un empire, pour ses modificateurs (aucun effet sans empire).</summary>
         public static RaceDef Of(EmpireData e) => e == null ? Neutral : Get(e.raceId);

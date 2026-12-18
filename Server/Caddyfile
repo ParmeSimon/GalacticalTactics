@@ -1,0 +1,4 @@
+# HTTPS devant le serveur de jeu : https://DOMAIN et wss://DOMAIN/ws
+{$DOMAIN} {
+	reverse_proxy game:8080
+}

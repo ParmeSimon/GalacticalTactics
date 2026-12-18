@@ -24,6 +24,10 @@ namespace GalacticTactics.UI
         readonly GameSetup setup = new() { mapSize = MapSize.Moyenne };
 
         readonly List<(RaceDef race, Button button, Image frame, Text name)> raceItems = new();
+        readonly List<Button> launchButtons = new();
+        static Material grayscale;
+        /// <summary>Peuple affiché dans la fiche : il peut être verrouillé (setup.playerRaceId, lui, est toujours jouable).</summary>
+        string viewedRaceId;
         readonly List<(DifficultyDef def, Button button, Image frame, Text name)> diffItems = new();
         readonly List<(MapSizeDef def, Button button, Image frame, Text name)> sizeItems = new();
         RectTransform detail;
@@ -38,6 +42,7 @@ namespace GalacticTactics.UI
             var screen = rt.gameObject.AddComponent<NewGameScreen>();
             screen.app = app;
             screen.tutorial = tutorial;
+            screen.viewedRaceId = screen.setup.playerRaceId;
             screen.Build(rt);
             screen.Refresh();
             return rt.gameObject;
@@ -140,31 +145,94 @@ namespace GalacticTactics.UI
             var v = UIKit.VLayout(panel, 14);
             v.padding = new RectOffset(34, 34, 30, 30);
 
-            // Tuiles de 124 de haut (≈ 57 pt).
-            var tiles = UIKit.Row(panel.transform, 124, UIMetrics.TouchGap);
+            // Tous les peuples, visage en avant : ceux à débloquer dans la boutique sont grisés, avec un cadenas.
+            // Tuiles de 140 de haut (≈ 65 pt), au moins 100 de large (≈ 46 pt).
+            var tiles = UIKit.Row(panel.transform, 140, 12);
             tiles.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = true;
             foreach (var race in RaceCatalog.All)
             {
-                if (!race.Playable) continue; // les autres peuples ne sont joués que par l'IA
+                if (!race.Playable && race.Price <= 0) continue;
                 var r = race;
-                var (btn, frame) = FrameButton(tiles, () => { setup.playerRaceId = r.Id; Refresh(); });
+                bool owned = Profile.Data.OwnsRace(r);
+                var (btn, frame) = FrameButton(tiles, () => Choose(r));
                 UIKit.Size(btn, -1, -1, 1);
-                // La tête du dirigeant, puis l'emblème au-dessus du nom.
-                UIKit.HLayout(btn, 10, 0, TextAnchor.MiddleCenter).padding = new RectOffset(18, 20, 14, 14);
-                UIKit.Size(Img(btn.transform, UISkin.Sprite("tete_" + r.Id), "Face"), 92, 92);
-                var side = UIKit.NewRect(btn.transform, "Side");
-                UIKit.Size(side, -1, -1, 1);
-                UIKit.VLayout(side, 2, 0, TextAnchor.MiddleCenter).childForceExpandWidth = true;
-                UIKit.Size(Img(side, UISkin.Sprite("emblem_" + r.Id)), 50);
-                var name = UISkin.Text(side, r.Name.ToUpperInvariant(), 26, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
-                name.horizontalOverflow = HorizontalWrapMode.Overflow;
-                UIKit.Size(name, 34);
+                UIKit.VLayout(btn, 2, 0, TextAnchor.MiddleCenter).padding = new RectOffset(16, 16, 16, 10);
+                // Le visage reste à l'intérieur du cadre (ses coins biseautés mordraient sur l'image).
+                var face = Img(btn.transform, UISkin.Sprite("tete_" + r.Id), "Face");
+                UIKit.Size(face, 74);
+                var name = UISkin.Text(btn.transform, r.Name.ToUpperInvariant(), 22, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
+                name.resizeTextForBestFit = true; // NYSSÉENS ou SYNTHARI tiennent sur une ligne
+                name.resizeTextMinSize = 14;
+                name.resizeTextMaxSize = 22;
+                UIKit.Size(name, 30);
+                if (!owned)
+                {
+                    Gray(face);
+                    face.color = new Color(1, 1, 1, 0.55f);
+                    var lockIcon = Img(btn.transform, UISkin.Sprite("lock"), "Lock");
+                    lockIcon.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+                    UIKit.Place(lockIcon.rectTransform, Vector2.one, new Vector2(-10, -10), new Vector2(34, 34));
+                }
                 raceItems.Add((r, btn, frame, name));
             }
 
             UIKit.Spacer(panel.transform, 4);
             detail = UIKit.NewRect(panel.transform, "Detail");
-            UIKit.Size(detail, 470);
+            UIKit.Size(detail, 440);
+        }
+
+        /// <summary>Niveaux de gris (shader Resources/Shaders/UIGrayscale).</summary>
+        internal static void Gray(Graphic g)
+        {
+            if (grayscale == null)
+            {
+                var shader = Resources.Load<Shader>("Shaders/UIGrayscale");
+                if (shader == null) return;
+                grayscale = new Material(shader);
+            }
+            g.material = grayscale;
+        }
+
+        /// <summary>Un peuple jouable devient celui de la partie ; un peuple verrouillé est seulement présenté.</summary>
+        void Choose(RaceDef r)
+        {
+            viewedRaceId = r.Id;
+            if (Profile.Data.OwnsRace(r)) setup.playerRaceId = r.Id;
+            Refresh();
+        }
+
+        void AskUnlock(RaceDef r)
+        {
+            if (Profile.Data.crystals < r.Price)
+            {
+                Ask(Loc.F("Il vous faut {0} cristaux pour débloquer les {1} (vous en avez {2}). Aller à la boutique ?", r.Price, r.Name, Profile.Data.crystals),
+                    Loc.T("BOUTIQUE"), () => app.ShowShop(ShopScreen.Tab.Crystals, () => app.ShowNewGame(tutorial, r.Id)));
+                return;
+            }
+            Ask(Loc.F("Débloquer les {0} pour {1} cristaux ? Vous pourrez les jouer en solo et en ligne.", r.Name, r.Price), Loc.T("ACHETER"), () =>
+            {
+                if (!Profile.Data.BuyRace(r)) return;
+                Profile.Save();
+                app.ShowNewGame(tutorial, r.Id); // reconstruit l'écran : la tuile n'est plus grisée
+            });
+        }
+
+        GameObject ask;
+
+        void Ask(string question, string yes, Action onYes)
+        {
+            if (ask != null) Destroy(ask);
+            var overlay = UIKit.Overlay(transform, new Color(0, 0, 0, 0.6f));
+            ask = overlay.gameObject;
+            var panel = UISkin.Panel(overlay.transform);
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 320));
+            var v = UIKit.VLayout(panel, UIMetrics.TouchGap);
+            v.padding = new RectOffset(50, 50, 40, 40);
+            UIKit.Size(UISkin.Text(panel.transform, question, UIMetrics.TextBody, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter), 120);
+            var row = UIKit.Row(panel.transform, UIMetrics.MinTouch, UIMetrics.TouchGap);
+            row.GetComponent<LayoutElement>().flexibleHeight = 0;
+            UIKit.Size(UISkin.Button(row, yes, () => { Destroy(ask); onYes(); }, primary: true, fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
+            UIKit.Size(UISkin.Button(row, Loc.T("ANNULER"), () => Destroy(ask), fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
         }
 
         void BuildDetail(RaceDef r)
@@ -176,6 +244,23 @@ namespace GalacticTactics.UI
             h.childForceExpandHeight = true;
 
             Portrait(row, r);
+            if (!Profile.Data.OwnsRace(r))
+            {
+                // Sous le visage : le prix, à la place du nom du dirigeant.
+                var holder = row.transform.Find("Portrait");
+                foreach (Transform child in holder)
+                    if (child.GetComponent<Text>() != null) child.gameObject.SetActive(false);
+                var unlock = UISkin.Button(holder, Loc.F("DÉBLOQUER · {0} CRISTAUX", r.Price), () => AskUnlock(r), primary: true, fontSize: 24, wings: false);
+                UIKit.Place((RectTransform)unlock.transform, new Vector2(0.5f, 0), new Vector2(0, 8), new Vector2(340, UIMetrics.MinTouch));
+                // Le cadenas à gauche, le texte décalé à sa droite (il rétrécit au besoin).
+                var label = unlock.GetComponentInChildren<Text>();
+                UIKit.Stretch(label.rectTransform, 62, 6, 18, 6);
+                label.resizeTextForBestFit = true;
+                label.resizeTextMinSize = 16;
+                label.resizeTextMaxSize = 24;
+                var lockIcon = Img(unlock.transform, UISkin.Sprite("lock"), "Lock");
+                UIKit.Place(lockIcon.rectTransform, new Vector2(0, 0.5f), new Vector2(22, 0), new Vector2(32, 32));
+            }
 
             // Textes.
             var texts = UIKit.NewRect(row, "Texts");
@@ -267,6 +352,7 @@ namespace GalacticTactics.UI
             UIKit.VLayout(diffEffects, 2);
 
             var launch = UISkin.Button(col, Loc.T("SUIVANT"), OpenMapSize, primary: true, fontSize: 38);
+            launchButtons.Add(launch);
             var lrt = (RectTransform)launch.transform;
             lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(0.5f, 0);
             lrt.anchoredPosition = new Vector2(0, 4);
@@ -306,6 +392,7 @@ namespace GalacticTactics.UI
                 Bullet(panel.transform, line, UIMetrics.TextMin, UISkin.TextSteel);
 
             var launch = UISkin.Button(col, Loc.T("COMMENCER"), Launch, primary: true, fontSize: 38);
+            launchButtons.Add(launch);
             var lrt = (RectTransform)launch.transform;
             lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(0.5f, 0);
             lrt.anchoredPosition = new Vector2(0, 4);
@@ -318,9 +405,10 @@ namespace GalacticTactics.UI
         {
             foreach (var (race, button, frame, name) in raceItems)
             {
-                bool sel = race.Id == setup.playerRaceId;
+                bool sel = race.Id == viewedRaceId;
+                bool owned = Profile.Data.OwnsRace(race);
                 SetFrame(button, frame, sel);
-                name.color = sel ? Color.Lerp(race.Color, Color.white, 0.4f) : UISkin.TextSteel;
+                name.color = sel ? Color.Lerp(race.Color, Color.white, 0.4f) : owned ? UISkin.TextSteel : UISkin.TextDim;
             }
 
             foreach (var (def, button, frame, name) in diffItems)
@@ -330,7 +418,9 @@ namespace GalacticTactics.UI
                 name.color = sel ? UISkin.TextWarm : UISkin.TextSteel;
             }
 
-            var chosen = RaceCatalog.Get(setup.playerRaceId);
+            var chosen = RaceCatalog.Get(viewedRaceId);
+            // On ne lance qu'avec un peuple débloqué.
+            foreach (var b in launchButtons) b.interactable = Profile.Data.OwnsRace(chosen);
             if (diffTagline != null)
             {
                 var diff = DifficultyCatalog.Get(setup.difficulty);
@@ -346,9 +436,17 @@ namespace GalacticTactics.UI
         /// <summary>Utilisé par l'outil de captures automatiques.</summary>
         public void DebugSelect(string raceId, Difficulty difficulty)
         {
-            if (RaceCatalog.Get(raceId).Playable) setup.playerRaceId = raceId;
+            Choose(RaceCatalog.Get(raceId));
             setup.difficulty = difficulty;
             Refresh();
+        }
+
+        /// <summary>Présente d'emblée un peuple (après un achat, par exemple).</summary>
+        public void Show(string raceId)
+        {
+            var r = RaceCatalog.Get(raceId);
+            if (r == null) return;
+            Choose(r);
         }
 
         // ------------------------------------------------------------ taille de la galaxie
