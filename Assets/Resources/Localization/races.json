@@ -32,6 +32,16 @@
     { "fr": "Stations de défense : {0}", "en": "Defense stations: {0}", "ko": "방어 기지: {0}" },
     { "fr": "Vitesse des vaisseaux : {0:+0;-0}", "en": "Ship speed: {0:+0;-0}", "ko": "함선 속도: {0:+0;-0}" },
     { "fr": "Opinion des autres peuples : {0:+0;-0}", "en": "Opinion of other races: {0:+0;-0}", "ko": "타 종족의 호감도: {0:+0;-0}" },
-    { "fr": "Portée des radars : {0}", "en": "Radar range: {0}", "ko": "레이더 범위: {0}" }
+    { "fr": "Portée des radars : {0}", "en": "Radar range: {0}", "ko": "레이더 범위: {0}" },
+
+    { "fr": "Économie et diplomatie. Vos impôts rapportent 10 % de plus et vos bâtiments de commerce 25 % de plus : peuplez vos planètes et construisez des centres d'affaires. Les autres peuples vous apprécient davantage : la paix et les accords commerciaux s'obtiennent plus vite.",
+      "en": "Economy and diplomacy. Your taxes bring in 10% more and your trade buildings 25% more: populate your planets and build business centers. Other peoples like you more: peace and trade agreements come faster.",
+      "ko": "경제와 외교. 세금 수입이 10%, 상업 건물 수입이 25% 더 많습니다. 행성에 인구를 늘리고 비즈니스 센터를 지으세요. 다른 종족의 호감도가 높아 평화와 무역 협정을 더 빨리 맺을 수 있습니다." },
+    { "fr": "Guerre terrestre. Vos blindés coûtent 25 % de moins et vos garnisons sont 25 % plus fortes : elles attaquent et encaissent mieux, et protègent davantage d'habitants. Vos revenus sont 10 % plus bas : prenez les planètes de vos voisins plutôt que de tout bâtir vous-même.",
+      "en": "Ground warfare. Your armor costs 25% less and your garrisons are 25% stronger: they hit harder, last longer and protect more inhabitants. Your income is 10% lower: take your neighbors' planets rather than building everything yourself.",
+      "ko": "지상전. 기갑 비용이 25% 저렴하고 주둔군이 25% 강합니다. 공격력과 내구력이 높고 더 많은 주민을 지킵니다. 수입은 10% 적으니, 모든 것을 직접 짓기보다 이웃의 행성을 빼앗으세요." },
+    { "fr": "Exploration et vitesse. Vos vaisseaux sont plus rapides et vos radars portent 20 % plus loin : vous repérez les planètes libres et les flottes ennemies avant les autres. Vos garnisons et vos stations de défense sont 20 % plus faibles : défendez vos planètes avec vos flottes.",
+      "en": "Exploration and speed. Your ships are faster and your radars reach 20% farther: you spot free planets and enemy fleets before anyone else. Your garrisons and defense stations are 20% weaker: defend your planets with your fleets.",
+      "ko": "탐험과 속도. 함선이 더 빠르고 레이더 범위가 20% 넓어 자유 행성과 적 함대를 먼저 발견합니다. 주둔군과 방어 기지가 20% 약하니 함대로 행성을 지키세요." }
   ]
 }

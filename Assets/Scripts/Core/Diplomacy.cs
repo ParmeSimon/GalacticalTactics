@@ -281,7 +281,8 @@ namespace GalacticTactics.Core
                 events?.Add(Loc.F("Les {0} rompent la paix et vous déclarent la guerre !", Loc.T(e.name)));
                 return;
             }
-            if (e.offer != Treaty.Aucun || s.gameTime < e.offerAfter) return;
+            // Tutoriel : aucune proposition, la conquête de la colonie rivale reste possible.
+            if (s.tutorial || e.offer != Treaty.Aucun || s.gameTime < e.offerAfter) return;
             foreach (var t in new[] { Treaty.Paix, Treaty.Commerce, Treaty.Alliance })
             {
                 if (!Possible(s, e, t, out _) || e.opinion < Required(s, e, t) + 5) continue;

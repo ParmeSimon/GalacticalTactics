@@ -25,6 +25,7 @@ namespace GalacticTactics.Core
         public static void Save(GameState s)
         {
             if (s == null || string.IsNullOrEmpty(s.gameId)) return; // état vide : rien à sauvegarder
+            if (s.tutorial) return; // partie guidée : à refaire depuis le début, elle n'encombre pas la liste
             Directory.CreateDirectory(Dir);
             s.lastSavedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
             string path = Path.Combine(Dir, $"game_{s.gameId}.json");

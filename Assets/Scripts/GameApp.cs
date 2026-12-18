@@ -158,9 +158,10 @@ namespace GalacticTactics
             hubDecor.gameObject.SetActive(true);
         }
 
+        public void ShowModes() => SwitchScreen(MenuScreens.Modes(uiRoot, this));
         public void ShowNewGame() => SwitchScreen(NewGameScreen.Create(uiRoot, this));
         public void ShowLoad() => SwitchScreen(MenuScreens.Load(uiRoot, this));
-        public void ShowTutorial() => SwitchScreen(MenuScreens.Tutorial(uiRoot, this));
+        public void ShowTutorial() => SwitchScreen(NewGameScreen.Create(uiRoot, this, tutorial: true));
         public void ShowShop(ShopScreen.Tab tab) => SwitchScreen(ShopScreen.Create(uiRoot, this, tab));
 
         static readonly Rect HubArea = new(-40, -22, 80, 44);

@@ -17,6 +17,7 @@ namespace GalacticTactics.Core
         /// </summary>
         public static GameState Create(GameSetup setup, Action<int, int> onEmpire = null)
         {
+            if (setup.tutorial) return TutorialGalaxy.Create(setup);
             var rng = new System.Random(setup.seed);
             var size = MapSizeCatalog.Get(setup.mapSize);
             var state = new GameState

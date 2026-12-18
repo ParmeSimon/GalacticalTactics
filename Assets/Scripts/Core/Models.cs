@@ -157,6 +157,11 @@ namespace GalacticTactics.Core
         /// <summary>Planètes déjà repérées par le radar du joueur (brouillard de guerre).</summary>
         public List<int> knownStars = new();
 
+        /// <summary>Partie guidée du tutoriel : jamais sauvegardée, le rival ne joue pas.</summary>
+        public bool tutorial;
+        /// <summary>Étape du tutoriel en cours (gardée si l'interface est reconstruite).</summary>
+        public int tutorialStep;
+
         public StarData Star(int id) => id >= 0 && id < stars.Count ? stars[id] : null;
         public EmpireData Empire(int id) => id >= 0 && id < empires.Count ? empires[id] : null;
         public EmpireData Player => Empire(playerEmpireId);
@@ -170,5 +175,7 @@ namespace GalacticTactics.Core
         /// <summary>Nombre de planètes imposé (tests) ; 0 = celui de la taille de carte.</summary>
         public int starCount;
         public int seed = Environment.TickCount;
+        /// <summary>Petite galaxie guidée du tutoriel (seule la race compte).</summary>
+        public bool tutorial;
     }
 }

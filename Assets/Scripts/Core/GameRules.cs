@@ -627,10 +627,10 @@ namespace GalacticTactics.Core
             s.gameTime += dt;
             var player = s.Player;
 
-            // IA : réfléchit toutes les quelques secondes.
+            // IA : réfléchit toutes les quelques secondes (jamais dans le tutoriel : le rival y est une cible).
             foreach (var e in s.empires)
             {
-                if (e.isPlayer) continue;
+                if (e.isPlayer || s.tutorial) continue;
                 e.aiTimer -= dt;
                 if (e.aiTimer > 0) continue;
                 e.aiTimer = DifficultyCatalog.Get(s.difficulty).AiThinkSeconds;

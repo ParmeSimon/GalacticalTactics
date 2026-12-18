@@ -55,6 +55,11 @@ namespace GalacticTactics.UI
         SurfaceScreen surface;
         public SurfaceScreen SurfaceView => surface;
 
+        /// <summary>Planète sélectionnée sur la carte (null si aucune).</summary>
+        public StarData Selected => selected;
+        /// <summary>La fiche d'information de la planète sélectionnée est ouverte.</summary>
+        public bool ShowsInformation => selected != null && page == PanelPage.Information;
+
         enum PanelPage { Accueil, Production, Information, Vaisseaux, Blindes, Equipement }
         UnitType designUnit; // modèle affiché sur la page Équipement
         readonly Dictionary<UnitType, int> unitQty = new(); // quantité choisie par type d'unité (gardée pendant la partie)
@@ -81,6 +86,7 @@ namespace GalacticTactics.UI
             hud.camCtrl = camCtrl;
             hud.cam = camCtrl.GetComponent<Camera>();
             hud.Build(rt);
+            if (state.tutorial) TutorialGuide.Create(rt, app, state, hud); // au-dessus du HUD, sous les fenêtres ouvertes ensuite
             camCtrl.OnTap += hud.HandleTap;
             hud.RefreshSpeedButtons();
             return hud;
@@ -1408,19 +1414,20 @@ namespace GalacticTactics.UI
             var overlay = UIKit.Overlay(transform, new Color(0, 0, 0, 0.6f));
             menuModal = overlay.gameObject;
             var panel = UISkin.Panel(overlay.transform);
-            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(600, 726));
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(600, s.tutorial ? 610 : 726));
             var v = UIKit.VLayout(panel, UIMetrics.TouchGap, 0, TextAnchor.MiddleCenter);
             v.padding = new RectOffset(90, 90, 40, 40);
             UIKit.Size(UISkin.Text(panel.transform, Loc.T("MENU"), 44, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle, TextAnchor.MiddleCenter), 60);
             UIKit.Size(UISkin.Button(panel.transform, Loc.T("REPRENDRE"), CloseMenu, primary: true, fontSize: UIMetrics.TextButton), 100);
-            UIKit.Size(UISkin.Button(panel.transform, Loc.T("SAUVEGARDER"), () =>
-            {
-                SaveSystem.Save(s);
-                CloseMenu();
-                ShowEvents(new List<string> { Loc.T("Partie sauvegardée.") });
-            }, fontSize: UIMetrics.TextButton), 100);
+            if (!s.tutorial) // le tutoriel n'est jamais sauvegardé
+                UIKit.Size(UISkin.Button(panel.transform, Loc.T("SAUVEGARDER"), () =>
+                {
+                    SaveSystem.Save(s);
+                    CloseMenu();
+                    ShowEvents(new List<string> { Loc.T("Partie sauvegardée.") });
+                }, fontSize: UIMetrics.TextButton), 100);
             UIKit.Size(UISkin.Button(panel.transform, Loc.T("PARAMÈTRES"), () => SettingsScreen.Open(overlay.transform), fontSize: UIMetrics.TextButton), 100);
-            UIKit.Size(UISkin.Button(panel.transform, Loc.T("QUITTER VERS LE HUB"), () =>
+            UIKit.Size(UISkin.Button(panel.transform, Loc.T(s.tutorial ? "QUITTER LE TUTORIEL" : "QUITTER VERS LE HUB"), () =>
             {
                 SaveSystem.Save(s);
                 app.ShowHub();

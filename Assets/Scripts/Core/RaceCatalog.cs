@@ -6,13 +6,15 @@ namespace GalacticTactics.Core
     public class RaceDef
     {
         public string Id;          // sert aussi à trouver l'emblème : Resources/UI/emblem_<Id>
-        string name, tagline, lore;
+        string name, tagline, lore, specialty;
         /// <summary>Nom affiché, traduit. Pour les données (EmpireData.name, sauvegardes) : NameFr.</summary>
         public string Name { get => Loc.T(name); set => name = value; }
         /// <summary>Nom français, tel que stocké dans les données de partie.</summary>
         public string NameFr => name;
         public string Tagline { get => Loc.T(tagline); set => tagline = value; }
         public string Lore { get => Loc.T(lore); set => lore = value; }
+        /// <summary>Comment jouer ce peuple : ce que ses traits changent en partie (tutoriel). Races jouables seulement.</summary>
+        public string Specialty { get => Loc.T(specialty); set => specialty = value; }
         public Color Color;
         public bool Playable;
 
@@ -68,6 +70,9 @@ namespace GalacticTactics.Core
                 Tagline = "Héritiers de la Terre",
                 Lore = "Les Solariens ont bâti leur puissance sur le commerce. Leurs flottes marchandes " +
                        "sillonnaient la galaxie bien avant leurs premiers vaisseaux de guerre.",
+                Specialty = "Économie et diplomatie. Vos impôts rapportent 10 % de plus et vos bâtiments de commerce 25 % de plus : " +
+                            "peuplez vos planètes et construisez des centres d'affaires. Les autres peuples vous apprécient davantage : " +
+                            "la paix et les accords commerciaux s'obtiennent plus vite.",
             },
             new RaceDef
             {
@@ -77,6 +82,9 @@ namespace GalacticTactics.Core
                 Tagline = "Clans guerriers reptiliens",
                 Lore = "Forgés par des siècles de guerres de clans sur un monde volcanique, les Kraal " +
                        "voient chaque étoile comme un territoire à conquérir.",
+                Specialty = "Guerre terrestre. Vos blindés coûtent 25 % de moins et vos garnisons sont 25 % plus fortes : " +
+                            "elles attaquent et encaissent mieux, et protègent davantage d'habitants. Vos revenus sont 10 % plus bas : " +
+                            "prenez les planètes de vos voisins plutôt que de tout bâtir vous-même.",
             },
             new RaceDef
             {
@@ -86,6 +94,9 @@ namespace GalacticTactics.Core
                 Tagline = "Navigateurs psychiques",
                 Lore = "Êtres amphibies aux dons psychiques, les Ithari perçoivent les courants de l'espace " +
                        "comme d'autres voient les étoiles.",
+                Specialty = "Exploration et vitesse. Vos vaisseaux sont plus rapides et vos radars portent 20 % plus loin : " +
+                            "vous repérez les planètes libres et les flottes ennemies avant les autres. Vos garnisons et vos stations " +
+                            "de défense sont 20 % plus faibles : défendez vos planètes avec vos flottes.",
             },
             new RaceDef
             {

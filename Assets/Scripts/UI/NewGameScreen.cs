@@ -12,6 +12,7 @@ namespace GalacticTactics.UI
     /// À gauche : les 3 peuples jouables en grandes tuiles, puis la fiche du peuple choisi.
     /// À droite : la difficulté (grille 2 × 2), sa description, et le bouton SUIVANT qui ouvre le choix de la taille
     /// de la galaxie (durée indicative de chaque taille) avant le lancement.
+    /// En mode tutoriel, la colonne de droite explique la spécialité du peuple choisi et lance la partie guidée.
     /// Toutes les zones tactiles font au moins 96 unités (≈ 44 pt), voir UIMetrics.
     /// </summary>
     public class NewGameScreen : MonoBehaviour
@@ -19,6 +20,7 @@ namespace GalacticTactics.UI
         static readonly Color StoneText = new(0.78f, 0.74f, 0.67f);
 
         GameApp app;
+        bool tutorial;
         readonly GameSetup setup = new() { mapSize = MapSize.Moyenne };
 
         readonly List<(RaceDef race, Button button, Image frame, Text name)> raceItems = new();
@@ -27,13 +29,15 @@ namespace GalacticTactics.UI
         RectTransform detail;
         Text diffTagline;
         RectTransform diffEffects;
+        Text specialty;
         GameObject sizeModal;
 
-        public static GameObject Create(RectTransform root, GameApp app)
+        public static GameObject Create(RectTransform root, GameApp app, bool tutorial = false)
         {
-            var rt = UIKit.Stretch(UIKit.NewRect(root, "NewGame"));
+            var rt = UIKit.Stretch(UIKit.NewRect(root, tutorial ? "Tutorial" : "NewGame"));
             var screen = rt.gameObject.AddComponent<NewGameScreen>();
             screen.app = app;
+            screen.tutorial = tutorial;
             screen.Build(rt);
             screen.Refresh();
             return rt.gameObject;
@@ -46,22 +50,22 @@ namespace GalacticTactics.UI
             var dim = UIKit.Overlay(root, new Color(0, 0, 0, 0.35f));
             dim.raycastTarget = false;
 
-            // L'image du titre est écrite en français : dans les autres langues, un texte la remplace.
-            if (Loc.Current == Language.Francais)
+            // L'image du titre est écrite en français : dans les autres langues (et pour le tutoriel), un texte la remplace.
+            if (Loc.Current == Language.Francais && !tutorial)
             {
                 var header = Img(root, UISkin.Sprite("header_new_game"));
                 UIKit.Place(header.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(560, 64));
             }
             else
             {
-                var header = UISkin.Text(root, Loc.T("NOUVELLE PARTIE"), 48, StoneText, UISkin.FontTitle, TextAnchor.MiddleCenter);
+                var header = UISkin.Text(root, Loc.T(tutorial ? "TUTORIEL" : "NOUVELLE PARTIE"), 48, StoneText, UISkin.FontTitle, TextAnchor.MiddleCenter);
                 header.raycastTarget = false;
                 UIKit.Place(header.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(560, 64));
             }
             var div = Img(root, UISkin.Sprite("divider"));
             UIKit.Place(div.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -80), new Vector2(500, 24));
 
-            var back = UISkin.Button(root, Loc.T("RETOUR"), app.ShowHub, fontSize: UIMetrics.TextButton);
+            var back = UISkin.Button(root, Loc.T("RETOUR"), app.ShowModes, fontSize: UIMetrics.TextButton);
             UIKit.Place((RectTransform)back.transform, new Vector2(0, 1), new Vector2(76, -8), new Vector2(210, UIMetrics.MinTouch));
 
             // Bloc de 1400 × 676, centré en bas (l'écran le plus étroit fait 1440 de large).
@@ -69,7 +73,8 @@ namespace GalacticTactics.UI
             UIKit.Place(block, new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(1400, 676));
 
             BuildRaces(Column(block, 0, 880, 676));
-            BuildDifficulty(Column(block, 910, 490, 676));
+            if (tutorial) BuildTutorialIntro(Column(block, 910, 490, 676));
+            else BuildDifficulty(Column(block, 910, 490, 676));
         }
 
         static RectTransform Column(RectTransform parent, float x, float w, float h)
@@ -268,6 +273,45 @@ namespace GalacticTactics.UI
             lrt.sizeDelta = new Vector2(360, 108);
         }
 
+        // ------------------------------------------------------------ tutoriel
+
+        /// <summary>Colonne de droite du tutoriel : comment jouer le peuple choisi, le programme, puis le lancement.</summary>
+        void BuildTutorialIntro(RectTransform col)
+        {
+            var holder = UIKit.NewRect(col, "IntroHolder");
+            holder.anchorMin = new Vector2(0, 1);
+            holder.anchorMax = new Vector2(1, 1);
+            holder.pivot = new Vector2(0.5f, 1);
+            holder.sizeDelta = new Vector2(0, 556);
+            var panel = UISkin.Panel(holder, "IntroPanel");
+            UIKit.Stretch(panel.rectTransform);
+            var v = UIKit.VLayout(panel, 10);
+            v.padding = new RectOffset(32, 32, 30, 26);
+
+            SectionTitle(panel.transform, Loc.T("SPÉCIALITÉ"));
+            specialty = UISkin.Text(panel.transform, "", UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody, TextAnchor.UpperLeft);
+            specialty.resizeTextForBestFit = true; // les traductions plus longues rétrécissent au lieu de déborder
+            specialty.resizeTextMinSize = 18;
+            specialty.resizeTextMaxSize = UIMetrics.TextMin;
+            specialty.verticalOverflow = VerticalWrapMode.Truncate;
+            UIKit.Size(specialty, 236);
+
+            SectionTitle(panel.transform, Loc.T("AU PROGRAMME"));
+            foreach (var line in new[]
+            {
+                Loc.T("Une petite galaxie de 4 planètes"),
+                Loc.T("Argent, moral, besoins et bâtiments"),
+                Loc.T("Recherche, colonisation et conquête"),
+            })
+                Bullet(panel.transform, line, UIMetrics.TextMin, UISkin.TextSteel);
+
+            var launch = UISkin.Button(col, Loc.T("COMMENCER"), Launch, primary: true, fontSize: 38);
+            var lrt = (RectTransform)launch.transform;
+            lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(0.5f, 0);
+            lrt.anchoredPosition = new Vector2(0, 4);
+            lrt.sizeDelta = new Vector2(360, 108);
+        }
+
         // ------------------------------------------------------------ état
 
         void Refresh()
@@ -286,12 +330,17 @@ namespace GalacticTactics.UI
                 name.color = sel ? UISkin.TextWarm : UISkin.TextSteel;
             }
 
-            var diff = DifficultyCatalog.Get(setup.difficulty);
-            diffTagline.text = diff.Tagline;
-            UIKit.Clear(diffEffects);
-            foreach (var e in diff.Effects) Bullet(diffEffects, e, 26, UISkin.TextSteel);
+            var chosen = RaceCatalog.Get(setup.playerRaceId);
+            if (diffTagline != null)
+            {
+                var diff = DifficultyCatalog.Get(setup.difficulty);
+                diffTagline.text = diff.Tagline;
+                UIKit.Clear(diffEffects);
+                foreach (var e in diff.Effects) Bullet(diffEffects, e, 26, UISkin.TextSteel);
+            }
+            if (specialty != null) specialty.text = chosen.Specialty;
 
-            BuildDetail(RaceCatalog.Get(setup.playerRaceId));
+            BuildDetail(chosen);
         }
 
         /// <summary>Utilisé par l'outil de captures automatiques.</summary>
@@ -365,6 +414,7 @@ namespace GalacticTactics.UI
         void Launch()
         {
             setup.seed = Environment.TickCount;
+            setup.tutorial = tutorial;
             app.StartNewGame(setup);
         }
     }

@@ -4,8 +4,7 @@
     { "fr": "NOUVELLE PARTIE", "en": "NEW GAME", "ko": "새 게임" },
     { "fr": "CHARGER UNE PARTIE", "en": "LOAD GAME", "ko": "불러오기" },
     { "fr": "TUTORIEL", "en": "TUTORIAL", "ko": "튜토리얼" },
-    { "fr": "Connecté", "en": "Signed in", "ko": "로그인됨" },
-    { "fr": "Connecté : {0}", "en": "Signed in: {0}", "ko": "로그인: {0}" },
+    { "fr": "Commandant", "en": "Commander", "ko": "사령관" },
     { "fr": "DÉCONNEXION", "en": "SIGN OUT", "ko": "로그아웃" },
     { "fr": "Aucune sauvegarde pour l'instant.", "en": "No saved games yet.", "ko": "아직 저장된 게임이 없습니다." },
     { "fr": "Difficulté {0} • {1} colonies • {2:dd/MM/yyyy HH:mm}", "en": "{0} difficulty • {1} colonies • {2:MM/dd/yyyy HH:mm}", "ko": "난이도 {0} • 식민지 {1}개 • {2:yyyy.MM.dd HH:mm}" },
@@ -13,7 +12,6 @@
     { "fr": "{0} de jeu", "en": "{0} played", "ko": "플레이 {0}" },
     { "fr": "CHARGER", "en": "LOAD", "ko": "불러오기" },
     { "fr": "SUPPRIMER", "en": "DELETE", "ko": "삭제" },
-    { "fr": "PRÉCÉDENT", "en": "PREVIOUS", "ko": "이전" },
     { "fr": "SUIVANT", "en": "NEXT", "ko": "다음" },
     { "fr": "TERMINER", "en": "FINISH", "ko": "완료" },
     { "fr": "VERSION {0}", "en": "VERSION {0}", "ko": "버전 {0}" },
@@ -108,6 +106,13 @@
     { "fr": "VOS BLINDÉS", "en": "YOUR ARMOR", "ko": "아군 기갑 부대" },
     { "fr": "VOS DÉFENSES", "en": "YOUR DEFENSES", "ko": "아군 방어 시설" },
     { "fr": "aucune défense", "en": "no defenses", "ko": "방어 시설 없음" },
-    { "fr": "Station de défense", "en": "Defense station", "ko": "방어 기지" }
+    { "fr": "Station de défense", "en": "Defense station", "ko": "방어 기지" },
+
+    { "fr": "SOLO", "en": "SOLO", "ko": "싱글 플레이" },
+    { "fr": "MULTIJOUEUR", "en": "MULTIPLAYER", "ko": "멀티플레이" },
+    { "fr": "Apprenez à jouer dans une petite galaxie, étape par étape.", "en": "Learn to play in a small galaxy, step by step.", "ko": "작은 은하에서 단계별로 플레이 방법을 배웁니다." },
+    { "fr": "Affrontez jusqu'à 6 empires rivaux dirigés par l'ordinateur.", "en": "Face up to 6 rival empires led by the computer.", "ko": "컴퓨터가 이끄는 최대 6개의 경쟁 제국과 맞서세요." },
+    { "fr": "Affrontez d'autres commandants en ligne.", "en": "Face other commanders online.", "ko": "온라인에서 다른 사령관들과 맞서세요." },
+    { "fr": "Bientôt disponible", "en": "Coming soon", "ko": "출시 예정" }
   ]
 }
