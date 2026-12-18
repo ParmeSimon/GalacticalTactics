@@ -46,7 +46,7 @@ namespace GalacticTactics.UI
 
             ourCount = Plate(root, 0, UIKit.Good);
             enemyCount = Plate(root, 1, UIKit.Bad);
-            enemyName = enemy.name.ToUpperInvariant();
+            enemyName = Loc.T(enemy.name).ToUpperInvariant();
 
             hint = UISkin.Text(root, "", 26, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter);
             hint.rectTransform.anchorMin = new Vector2(0, 1);
@@ -54,7 +54,7 @@ namespace GalacticTactics.UI
             hint.rectTransform.offsetMin = new Vector2(420, -72);
             hint.rectTransform.offsetMax = new Vector2(-420, -12);
             hint.raycastTarget = false;
-            var title = UISkin.Text(root, $"DÉBARQUEMENT SUR {st.name.ToUpperInvariant()}", 30, UIKit.Gold, UISkin.FontTitle, TextAnchor.MiddleCenter);
+            var title = UISkin.Text(root, Loc.F("DÉBARQUEMENT SUR {0}", st.name.ToUpperInvariant()), 30, UIKit.Gold, UISkin.FontTitle, TextAnchor.MiddleCenter);
             title.rectTransform.anchorMin = new Vector2(0, 1);
             title.rectTransform.anchorMax = new Vector2(1, 1);
             title.rectTransform.offsetMin = new Vector2(420, -118);
@@ -68,7 +68,7 @@ namespace GalacticTactics.UI
             bottom.offsetMin = new Vector2(16, 12);
             bottom.offsetMax = new Vector2(-16, 12 + UIMetrics.MinTouch);
             UIKit.HLayout(bottom, UIMetrics.TouchGap);
-            allButton = UISkin.Button(bottom, "TOUS", SelectAll, fontSize: 28, wings: false);
+            allButton = UISkin.Button(bottom, Loc.T("TOUS"), SelectAll, fontSize: 28, wings: false);
             UIKit.Size(allButton, -1, 170);
             UIKit.Spacer(bottom, -1, 1);
             speedButton = UISkin.Button(bottom, "x1", () =>
@@ -77,7 +77,7 @@ namespace GalacticTactics.UI
                 UIKit.SetLabel(speedButton, $"x{speed:0}");
             }, fontSize: 30, wings: false);
             UIKit.Size(speedButton, -1, 120);
-            finishButton = UISkin.Button(bottom, "SIMULER LA FIN", () => { selected.Clear(); battle.Finish(); }, fontSize: 26, wings: false);
+            finishButton = UISkin.Button(bottom, Loc.T("SIMULER LA FIN"), () => { selected.Clear(); battle.Finish(); }, fontSize: 26, wings: false);
             UIKit.Size(finishButton, -1, 270);
 
             // Un seul blindé : choisi d'office.
@@ -113,16 +113,17 @@ namespace GalacticTactics.UI
             Gestures();
 
             int tanks = battle.Tanks(1), stations = battle.StationsLeft;
-            ourCount.text = $"VOS BLINDÉS  {battle.Tanks(0)}";
-            enemyCount.text = $"{enemyName}\n{tanks} blindé{(tanks > 1 ? "s" : "")}  •  {stations} station{(stations > 1 ? "s" : "")}";
+            ourCount.text = Loc.F("VOS BLINDÉS  {0}", battle.Tanks(0));
+            enemyCount.text = $"{enemyName}\n" + Loc.F(tanks > 1 ? "{0} blindés" : "{0} blindé", tanks)
+                + "  •  " + Loc.F(stations > 1 ? "{0} stations" : "{0} station", stations);
             bool over = battle.Over;
             bool canOrder = !over && battle.units.Any(GroundBattle.CanOrder);
             allButton.interactable = canOrder;
             finishButton.interactable = !over;
             bool landing = battle.units.Any(u => u.side == 0 && u.Alive && !u.Landed);
-            hint.text = over ? (battle.Won ? "La planète est à vous." : "Le débarquement est repoussé.")
+            hint.text = Loc.T(over ? (battle.Won ? "La planète est à vous." : "Le débarquement est repoussé.")
                 : selected.Count == 0 ? (landing ? "Vos blindés débarquent. Touchez-en un pour le diriger." : "Touchez un de vos blindés pour le diriger.")
-                : "Touchez le sol pour avancer, un ennemi pour l'attaquer.";
+                : "Touchez le sol pour avancer, un ennemi pour l'attaquer.");
 
             if (!over || done) return;
             endDelay -= dt; // le temps de voir les dernières explosions
@@ -221,19 +222,20 @@ namespace GalacticTactics.UI
         /// </summary>
         public static GameObject GroundResult(Transform parent, GroundReport r, string enemyName, bool defending, Action onClose)
         {
-            string title = !r.won ? "DÉBARQUEMENT REPOUSSÉ" : defending ? "PLANÈTE PERDUE" : "PLANÈTE CONQUISE";
+            string title = Loc.T(!r.won ? "DÉBARQUEMENT REPOUSSÉ" : defending ? "PLANÈTE PERDUE" : "PLANÈTE CONQUISE");
             var panel = Window(parent, title, r.won != defending ? UIKit.Good : UIKit.Bad, 0.6f,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1180, 640), out var overlay);
             UIKit.Size(UISkin.Text(panel, r.planet ?? "", 30, UISkin.TextWarm, UISkin.FontBold, TextAnchor.MiddleCenter), 40);
             var cols = UIKit.Row(panel, 340, 40);
-            if (defending) Losses(cols, enemyName.ToUpperInvariant(), UIKit.Bad, r.ours);
-            else Losses(cols, "VOS BLINDÉS", UIKit.Good, r.ours);
-            var c = defending ? Side(cols, "VOS DÉFENSES", UIKit.Good) : Side(cols, enemyName.ToUpperInvariant(), UIKit.Bad);
+            string enemy = Loc.T(enemyName).ToUpperInvariant();
+            if (defending) Losses(cols, enemy, UIKit.Bad, r.ours);
+            else Losses(cols, Loc.T("VOS BLINDÉS"), UIKit.Good, r.ours);
+            var c = defending ? Side(cols, Loc.T("VOS DÉFENSES"), UIKit.Good) : Side(cols, enemy, UIKit.Bad);
             if (r.theirs.Count == 0 && r.stations == 0)
-                UIKit.Size(UISkin.Text(c, "aucune défense", UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody), 34);
+                UIKit.Size(UISkin.Text(c, Loc.T("aucune défense"), UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody), 34);
             LossLines(c, r.theirs);
-            if (r.stations > 0) LossLine(c, r.stations, r.stationsLost, "Station de défense", feminine: true);
-            UIKit.Size(UISkin.Button(panel, "CONTINUER", onClose, primary: true, fontSize: 32, wings: false), UIMetrics.MinTouch);
+            if (r.stations > 0) LossLine(c, r.stations, r.stationsLost, Loc.T("Station de défense"), feminine: true);
+            UIKit.Size(UISkin.Button(panel, Loc.T("CONTINUER"), onClose, primary: true, fontSize: 32, wings: false), UIMetrics.MinTouch);
             return overlay;
         }
     }

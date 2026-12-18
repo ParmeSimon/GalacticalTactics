@@ -21,7 +21,7 @@ namespace GalacticTactics.UI
         const float StatusIcon = 34f, StatusLeft = TextLeft + StatusIcon + 8f;
         const float CounterIcon = 30f;
         const int TitleSize = 30, StatusSize = 28, StatusSizeMin = 20; // sous TextMin : dernier recours, nom très long
-        const string Hint = "Touchez une destination";
+        static string Hint => Loc.T("Touchez une destination");
 
         static readonly Color OrbitColor = new(0.45f, 0.9f, 1f);
         static readonly Color JoinColor = new(0.64f, 0.79f, 1f);
@@ -82,8 +82,8 @@ namespace GalacticTactics.UI
             var row = UIKit.NewRect(root, "Boutons");
             UIKit.Place(row, Vector2.zero, new Vector2(Pad, 14), new Vector2(Width - 2 * Pad, UIMetrics.MinTouch));
             UIKit.HLayout(row, UIMetrics.TouchGap);
-            UIKit.Size(UISkin.Button(row, "FLOTTE", onFleet, primary: true, fontSize: 28, wings: false), -1, -1, 1);
-            UIKit.Size(UISkin.Button(row, "ANNULER", onCancel, fontSize: 28, wings: false), -1, -1, 1);
+            UIKit.Size(UISkin.Button(row, Loc.T("FLOTTE"), onFleet, primary: true, fontSize: 28, wings: false), -1, -1, 1);
+            UIKit.Size(UISkin.Button(row, Loc.T("ANNULER"), onCancel, fontSize: 28, wings: false), -1, -1, 1);
         }
 
         public void Hide() => gameObject.SetActive(false);

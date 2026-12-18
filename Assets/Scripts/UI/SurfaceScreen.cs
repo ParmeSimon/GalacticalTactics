@@ -83,7 +83,7 @@ namespace GalacticTactics.UI
             BuildInfoCard(root);
 
             // Retour à la galaxie (à gauche du bouton MENU du HUD).
-            var back = UISkin.Button(root, "GALAXIE", Close, fontSize: 30, wings: false);
+            var back = UISkin.Button(root, Loc.T("GALAXIE"), Close, fontSize: 30, wings: false);
             UIKit.Place((RectTransform)back.transform, new Vector2(1, 1), new Vector2(-198, -20), new Vector2(210, UIMetrics.MinTouch));
             view.Night = 1f; // toujours de nuit
 
@@ -196,17 +196,17 @@ namespace GalacticTactics.UI
             liveUpdates.Add(() =>
             {
                 var p = Population.Stats(st);
-                pop.text = $"{GameConfig.Millions(st.population)} hab.";
+                pop.text = Loc.F("{0} hab.", GameConfig.Millions(st.population));
                 float target = Population.TargetMorale(st);
-                string trend = target > st.morale + 0.5f || target < st.morale - 0.5f ? $"  (vers {target:0} %)" : "";
-                morale.text = $"Moral {st.morale:0} %{trend}";
+                string trend = target > st.morale + 0.5f || target < st.morale - 0.5f ? Loc.F("  (vers {0:0} %)", target) : "";
+                morale.text = Loc.F("Moral {0:0} %{1}", st.morale, trend);
                 morale.color = st.morale < Population.GrowthMorale || target < st.morale - 0.5f ? UIKit.Bad : UIKit.Good;
-                income.text = GameConfig.SignedMoney(GameRules.PlanetIncomePerMin(st)) + "/min";
+                income.text = Loc.F("{0}/min", GameConfig.SignedMoney(GameRules.PlanetIncomePerMin(st)));
                 var missing = new List<string>();
-                foreach (var n in Population.Needs(st, p)) if (!n.Met) missing.Add(n.Name);
+                foreach (var n in Population.Needs(st, p)) if (!n.Met) missing.Add(Loc.T(n.Name));
                 // Trois besoins au plus : la ligne tient sur l'écran le plus étroit.
                 string more = missing.Count > 3 ? $" +{missing.Count - 3}" : "";
-                needs.text = missing.Count == 0 ? "Besoins satisfaits" : "Manque : " + string.Join(", ", missing.GetRange(0, Mathf.Min(3, missing.Count))) + more;
+                needs.text = missing.Count == 0 ? Loc.T("Besoins satisfaits") : Loc.F("Manque : {0}", string.Join(", ", missing.GetRange(0, Mathf.Min(3, missing.Count))) + more);
                 needs.color = missing.Count == 0 ? UIKit.Good : UIKit.Bad;
             });
         }
@@ -248,7 +248,7 @@ namespace GalacticTactics.UI
 
             for (int f = 0; f < Families.Length; f++)
             {
-                var label = FamilyLabel(content, Families[f]);
+                var label = FamilyLabel(content, Loc.T(Families[f]));
                 foreach (var def in GameConfig.Buildings.Values)
                     if (def.Buildable && Family(def) == f) BuildCard(content, def, label);
             }
@@ -320,7 +320,7 @@ namespace GalacticTactics.UI
                 frame.sprite = UISkin.Sprite(placing == def.Type ? "btn_primary" : "btn_normal");
                 icon.color = can ? Color.white : new Color(0.5f, 0.5f, 0.5f, 0.7f);
                 price.color = can ? UIKit.Gold : UIKit.Bad;
-                sub.text = can ? $"{GameConfig.People(def.Workers)} empl." : reason;
+                sub.text = can ? Loc.F("{0} empl.", GameConfig.People(def.Workers)) : reason;
                 sub.color = can ? UISkin.TextDim : UIKit.Bad;
             }
             ShowFamily(family, any);
@@ -359,16 +359,16 @@ namespace GalacticTactics.UI
                 string effect = def.Description;
                 if (def.CommerceWeight > 0)
                     effect += $" ({Population.CommerceMorale(st, type) - Population.CommerceMorale(st):0.#})";
-                if (def.Energy < 0) effect += $"  •  énergie {def.Energy}";
-                var ok = UISkin.Button(infoContent, "CONSTRUIRE ICI", ConfirmPlacement, primary: true, fontSize: 28, wings: false);
+                if (def.Energy < 0) effect += Loc.F("  •  énergie {0}", def.Energy);
+                var ok = UISkin.Button(infoContent, Loc.T("CONSTRUIRE ICI"), ConfirmPlacement, primary: true, fontSize: 28, wings: false);
                 UIKit.Size(ok, UIMetrics.MinTouch, 280);
-                UIKit.Size(UISkin.Button(infoContent, "ANNULER", CancelPlacement, fontSize: 28, wings: false), UIMetrics.MinTouch, 190);
+                UIKit.Size(UISkin.Button(infoContent, Loc.T("ANNULER"), CancelPlacement, fontSize: 28, wings: false), UIMetrics.MinTouch, 190);
                 infoLive.Add(() =>
                 {
                     bool can = GameRules.CanBuild(s, st, type, out var reason);
                     bool free = Surface.CanPlace(s, st, type, ghostAt);
                     ok.interactable = can && free;
-                    body.text = !can ? $"{effect}\n{reason}" : free ? $"{effect}\nTouchez la carte pour déplacer." : "Impossible ici : il faut un sol libre et constructible.";
+                    body.text = !can ? $"{effect}\n{reason}" : free ? effect + "\n" + Loc.T("Touchez la carte pour déplacer.") : Loc.T("Impossible ici : il faut un sol libre et constructible.");
                     body.color = can && free ? UISkin.TextSteel : UIKit.Bad;
                 });
                 return;
@@ -380,11 +380,11 @@ namespace GalacticTactics.UI
                 var def = GameConfig.Buildings[q.building];
                 var body = InfoTexts(def.Name);
                 infoLive.Add(() => body.text = def.Description + "\n" + (GameRules.IsActive(st, q)
-                    ? $"En construction : {q.Ratio * 100:0} %  •  reste {GameConfig.Duration(GameRules.SecondsLeft(st, q))}"
-                    : "En attente dans la file de production"));
+                    ? Loc.F("En construction : {0:0} %  •  reste {1}", q.Ratio * 100, GameConfig.Duration(GameRules.SecondsLeft(st, q)))
+                    : Loc.T("En attente dans la file de production")));
                 if (!GameRules.IsColonyCentre(q)) // le centre d'une nouvelle colonie ne s'annule pas
-                    UIKit.Size(UISkin.Button(infoContent, "ANNULER LE CHANTIER", () => { GameRules.CancelProduction(s, st, q); selectedSite = null; RebuildObjects(); }, fontSize: 26, wings: false), UIMetrics.MinTouch, 320);
-                UIKit.Size(UISkin.Button(infoContent, "FERMER", ClearSelection, fontSize: 26, wings: false), UIMetrics.MinTouch, 170);
+                    UIKit.Size(UISkin.Button(infoContent, Loc.T("ANNULER LE CHANTIER"), () => { GameRules.CancelProduction(s, st, q); selectedSite = null; RebuildObjects(); }, fontSize: 26, wings: false), UIMetrics.MinTouch, 320);
+                UIKit.Size(UISkin.Button(infoContent, Loc.T("FERMER"), ClearSelection, fontSize: 26, wings: false), UIMetrics.MinTouch, 170);
                 return;
             }
 
@@ -396,23 +396,23 @@ namespace GalacticTactics.UI
                 {
                     var p = Population.Stats(st);
                     float f = def.Energy < 0 ? p.Efficiency : def.Workers > 0 ? p.WorkerRatio : 1f;
-                    string energy = def.Energy < 0 ? $"  •  énergie {def.Energy}" : "";
-                    string staff = def.Workers > 0 ? $"{GameConfig.People(def.Workers)} employés" : "Aucun employé";
-                    string lack = f >= 0.995f ? "" : p.WorkerRatio < 0.995f ? " (manque d'employés)" : " (manque d'énergie)";
-                    body.text = $"{def.Description}\n{staff}{energy}  •  fonctionne à {f * 100:0} %{lack}";
+                    string energy = def.Energy < 0 ? Loc.F("  •  énergie {0}", def.Energy) : "";
+                    string staff = def.Workers > 0 ? Loc.F("{0} employés", GameConfig.People(def.Workers)) : Loc.T("Aucun employé");
+                    string lack = f >= 0.995f ? "" : p.WorkerRatio < 0.995f ? Loc.T(" (manque d'employés)") : Loc.T(" (manque d'énergie)");
+                    body.text = def.Description + "\n" + Loc.F("{0}{1}  •  fonctionne à {2:0} %{3}", staff, energy, f * 100, lack);
                     body.color = f < 0.995f ? UIKit.Bad : UISkin.TextSteel;
                 });
                 if (GameRules.CanDemolish(st, index))
                 {
                     long refund = (long)(def.Cost * GameRules.DemolishRefund);
-                    UIKit.Size(UISkin.Button(infoContent, $"DÉMOLIR  +{GameConfig.Money(refund)}", () =>
+                    UIKit.Size(UISkin.Button(infoContent, Loc.F("DÉMOLIR  +{0}", GameConfig.Money(refund)), () =>
                     {
                         GameRules.Demolish(s, st, index);
                         selectedIndex = -1;
                         RebuildObjects();
                     }, fontSize: 26, wings: false), UIMetrics.MinTouch, 320);
                 }
-                UIKit.Size(UISkin.Button(infoContent, "FERMER", ClearSelection, fontSize: 26, wings: false), UIMetrics.MinTouch, 170);
+                UIKit.Size(UISkin.Button(infoContent, Loc.T("FERMER"), ClearSelection, fontSize: 26, wings: false), UIMetrics.MinTouch, 170);
             }
         }
 

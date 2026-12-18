@@ -6,9 +6,13 @@ namespace GalacticTactics.Core
     public class RaceDef
     {
         public string Id;          // sert aussi à trouver l'emblème : Resources/UI/emblem_<Id>
-        public string Name;
-        public string Tagline;
-        public string Lore;
+        string name, tagline, lore;
+        /// <summary>Nom affiché, traduit. Pour les données (EmpireData.name, sauvegardes) : NameFr.</summary>
+        public string Name { get => Loc.T(name); set => name = value; }
+        /// <summary>Nom français, tel que stocké dans les données de partie.</summary>
+        public string NameFr => name;
+        public string Tagline { get => Loc.T(tagline); set => tagline = value; }
+        public string Lore { get => Loc.T(lore); set => lore = value; }
         public Color Color;
         public bool Playable;
 
@@ -28,18 +32,18 @@ namespace GalacticTactics.Core
             get
             {
                 var t = new List<string>();
-                if (IncomeMultiplier != 1f) t.Add($"{Percent(IncomeMultiplier)} de revenus");
-                if (BusinessMultiplier != 1f) t.Add($"Bâtiments de commerce : {Percent(BusinessMultiplier)}");
-                if (TankCostMultiplier != 1f) t.Add($"Prix des blindés : {Percent(TankCostMultiplier)}");
-                if (GarrisonMultiplier != 1f && GarrisonMultiplier == StationMultiplier) t.Add($"Défenses au sol : {Percent(GarrisonMultiplier)}");
+                if (IncomeMultiplier != 1f) t.Add(Loc.F("{0} de revenus", Percent(IncomeMultiplier)));
+                if (BusinessMultiplier != 1f) t.Add(Loc.F("Bâtiments de commerce : {0}", Percent(BusinessMultiplier)));
+                if (TankCostMultiplier != 1f) t.Add(Loc.F("Prix des blindés : {0}", Percent(TankCostMultiplier)));
+                if (GarrisonMultiplier != 1f && GarrisonMultiplier == StationMultiplier) t.Add(Loc.F("Défenses au sol : {0}", Percent(GarrisonMultiplier)));
                 else
                 {
-                    if (GarrisonMultiplier != 1f) t.Add($"Garnisons : {Percent(GarrisonMultiplier)} de force");
-                    if (StationMultiplier != 1f) t.Add($"Stations de défense : {Percent(StationMultiplier)}");
+                    if (GarrisonMultiplier != 1f) t.Add(Loc.F("Garnisons : {0} de force", Percent(GarrisonMultiplier)));
+                    if (StationMultiplier != 1f) t.Add(Loc.F("Stations de défense : {0}", Percent(StationMultiplier)));
                 }
-                if (ShipSpeedBonus != 0) t.Add($"Vitesse des vaisseaux : {ShipSpeedBonus:+0;-0}");
-                if (DiplomacyBonus != 0) t.Add($"Opinion des autres peuples : {DiplomacyBonus:+0;-0}");
-                if (RadarMultiplier != 1f) t.Add($"Portée des radars : {Percent(RadarMultiplier)}");
+                if (ShipSpeedBonus != 0) t.Add(Loc.F("Vitesse des vaisseaux : {0:+0;-0}", ShipSpeedBonus));
+                if (DiplomacyBonus != 0) t.Add(Loc.F("Opinion des autres peuples : {0:+0;-0}", DiplomacyBonus));
+                if (RadarMultiplier != 1f) t.Add(Loc.F("Portée des radars : {0}", Percent(RadarMultiplier)));
                 return t;
             }
         }

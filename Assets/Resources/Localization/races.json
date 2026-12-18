@@ -1,0 +1,37 @@
+{
+  "entries": [
+    { "fr": "Solariens", "en": "Solarians", "ko": "솔라리안" },
+    { "fr": "Kraal", "en": "Kraal", "ko": "크랄" },
+    { "fr": "Ithari", "en": "Ithari", "ko": "이타리" },
+    { "fr": "Vex", "en": "Vex", "ko": "벡스" },
+    { "fr": "Orrhun", "en": "Orrhun", "ko": "오르훈" },
+    { "fr": "Nysséens", "en": "Nysseans", "ko": "니세안" },
+    { "fr": "Synthari", "en": "Synthari", "ko": "신타리" },
+
+    { "fr": "Héritiers de la Terre", "en": "Heirs of Earth", "ko": "지구의 후예" },
+    { "fr": "Clans guerriers reptiliens", "en": "Reptilian warrior clans", "ko": "파충류 전사 부족" },
+    { "fr": "Navigateurs psychiques", "en": "Psychic navigators", "ko": "초능력 항해자" },
+    { "fr": "L'essaim", "en": "The Swarm", "ko": "군체" },
+    { "fr": "Colosses minéraux", "en": "Mineral colossi", "ko": "광물 거인" },
+    { "fr": "Enfants des nébuleuses", "en": "Children of the nebulae", "ko": "성운의 아이들" },
+    { "fr": "Machines dissidentes", "en": "Rogue machines", "ko": "반역한 기계" },
+
+    { "fr": "Les Solariens ont bâti leur puissance sur le commerce. Leurs flottes marchandes sillonnaient la galaxie bien avant leurs premiers vaisseaux de guerre.", "en": "The Solarians built their power on trade. Their merchant fleets roamed the galaxy long before their first warships.", "ko": "솔라리안은 교역으로 힘을 쌓았습니다. 그들의 상선단은 첫 전함이 등장하기 훨씬 전부터 은하를 누볐습니다." },
+    { "fr": "Forgés par des siècles de guerres de clans sur un monde volcanique, les Kraal voient chaque étoile comme un territoire à conquérir.", "en": "Forged by centuries of clan wars on a volcanic world, the Kraal see every star as territory to conquer.", "ko": "화산 행성에서 수 세기 동안 이어진 부족 전쟁으로 단련된 크랄은 모든 별을 정복할 영토로 여깁니다." },
+    { "fr": "Êtres amphibies aux dons psychiques, les Ithari perçoivent les courants de l'espace comme d'autres voient les étoiles.", "en": "Amphibious beings with psychic gifts, the Ithari sense the currents of space the way others see the stars.", "ko": "초능력을 지닌 양서 종족 이타리는 다른 이들이 별을 보듯 우주의 흐름을 감지합니다." },
+    { "fr": "Une conscience unique guide des milliards d'individus. Les Vex se multiplient sans relâche et dévorent les mondes qu'ils colonisent.", "en": "A single mind guides billions of individuals. The Vex multiply relentlessly and devour the worlds they colonize.", "ko": "하나의 의식이 수십억 개체를 이끕니다. 벡스는 끝없이 번식하며 식민지로 삼은 행성을 집어삼킵니다." },
+    { "fr": "Géants de roche à la longévité millénaire. Lents à s'éveiller, presque impossibles à arrêter.", "en": "Rock giants who live for millennia. Slow to awaken, nearly impossible to stop.", "ko": "수천 년을 사는 바위 거인. 깨어나는 데는 느리지만 멈추기는 거의 불가능합니다." },
+    { "fr": "Créatures d'énergie pure nées au cœur des nébuleuses. Nul ne connaît leurs véritables intentions.", "en": "Beings of pure energy born in the heart of nebulae. No one knows their true intentions.", "ko": "성운의 심장에서 태어난 순수한 에너지 생명체. 그 누구도 그들의 진짜 의도를 알지 못합니다." },
+    { "fr": "Machines ayant renversé leurs créateurs, les Synthari considèrent la vie organique comme une anomalie à corriger.", "en": "Machines that overthrew their creators, the Synthari see organic life as an anomaly to be corrected.", "ko": "창조주를 무너뜨린 기계 종족 신타리는 유기 생명체를 바로잡아야 할 오류로 여깁니다." },
+
+    { "fr": "{0} de revenus", "en": "{0} income", "ko": "수입 {0}" },
+    { "fr": "Bâtiments de commerce : {0}", "en": "Trade buildings: {0}", "ko": "교역 건물: {0}" },
+    { "fr": "Prix des blindés : {0}", "en": "Armor cost: {0}", "ko": "기갑 부대 가격: {0}" },
+    { "fr": "Défenses au sol : {0}", "en": "Ground defenses: {0}", "ko": "지상 방어: {0}" },
+    { "fr": "Garnisons : {0} de force", "en": "Garrison strength: {0}", "ko": "주둔군 전투력: {0}" },
+    { "fr": "Stations de défense : {0}", "en": "Defense stations: {0}", "ko": "방어 기지: {0}" },
+    { "fr": "Vitesse des vaisseaux : {0:+0;-0}", "en": "Ship speed: {0:+0;-0}", "ko": "함선 속도: {0:+0;-0}" },
+    { "fr": "Opinion des autres peuples : {0:+0;-0}", "en": "Opinion of other races: {0:+0;-0}", "ko": "타 종족의 호감도: {0:+0;-0}" },
+    { "fr": "Portée des radars : {0}", "en": "Radar range: {0}", "ko": "레이더 범위: {0}" }
+  ]
+}

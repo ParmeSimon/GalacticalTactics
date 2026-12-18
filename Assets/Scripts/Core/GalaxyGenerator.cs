@@ -18,18 +18,19 @@ namespace GalacticTactics.Core
         public static GameState Create(GameSetup setup, Action<int, int> onEmpire = null)
         {
             var rng = new System.Random(setup.seed);
-            var dims = GameConfig.GalaxyDimensions;
+            var size = MapSizeCatalog.Get(setup.mapSize);
             var state = new GameState
             {
                 gameId = Guid.NewGuid().ToString("N").Substring(0, 12),
                 seed = setup.seed,
                 difficulty = setup.difficulty,
-                width = dims.x,
-                height = dims.y,
+                mapSize = setup.mapSize,
+                width = size.Dimensions.x,
+                height = size.Dimensions.y,
             };
 
-            PlaceStars(state, setup.starCount, rng);
-            CreateEmpires(state, setup.playerRaceId, rng, onEmpire);
+            PlaceStars(state, setup.starCount > 0 ? setup.starCount : size.Stars, rng);
+            CreateEmpires(state, setup.playerRaceId, size.Empires, rng, onEmpire);
             Constellations.Assign(state, rng); // noms « Sol 1 », « Orion 4 »… une fois les capitales placées
             return state;
         }
@@ -106,11 +107,10 @@ namespace GalacticTactics.Core
             return StarClass.Bleue;
         }
 
-        static void CreateEmpires(GameState s, string playerRaceId, System.Random rng, Action<int, int> onEmpire)
+        static void CreateEmpires(GameState s, string playerRaceId, int count, System.Random rng, Action<int, int> onEmpire)
         {
             var diff = DifficultyCatalog.Get(s.difficulty);
-            // Toutes les races à chaque partie : le joueur et ses rivaux.
-            int count = GameConfig.EmpireCount;
+            // Le joueur et des rivaux tirés au hasard parmi les autres races (toutes sur une grande carte).
             var races = new List<RaceDef> { RaceCatalog.Get(playerRaceId) };
             races.AddRange(RaceCatalog.All.Where(r => r.Id != playerRaceId).OrderBy(_ => rng.Next()).Take(count - 1));
 
@@ -140,7 +140,7 @@ namespace GalacticTactics.Core
                 var empire = new EmpireData
                 {
                     id = i,
-                    name = race.Name,
+                    name = race.NameFr,
                     raceId = race.Id,
                     color = race.Color,
                     money = isPlayer ? diff.StartMoney : diff.AiStartMoney,

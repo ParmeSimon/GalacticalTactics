@@ -11,7 +11,8 @@ namespace GalacticTactics.Core
     public class EquipDef
     {
         public string Id;
-        public string Name;
+        string name;
+        public string Name { get => Loc.T(name); set => name = value; }
         public EquipSlot Slot;
         public bool Ground;        // true : blindés (terrestre) ; false : vaisseaux (spatial)
         public int Attack;         // par emplacement
@@ -27,12 +28,12 @@ namespace GalacticTactics.Core
             get
             {
                 var p = new List<string>();
-                if (Attack > 0) p.Add($"Att. +{Attack}");
-                if (Hull > 0) p.Add($"Coque +{Hull}");
-                if (Speed > 0) p.Add($"Vit. +{Speed}");
-                if (Range > 0) p.Add($"Portée +{Range}");
-                if (Cargo > 0) p.Add($"Soute +{Cargo} blindés");
-                if (Stealth) p.Add("Invisible");
+                if (Attack > 0) p.Add(Loc.F("Att. +{0}", Attack));
+                if (Hull > 0) p.Add(Loc.F("Coque +{0}", Hull));
+                if (Speed > 0) p.Add(Loc.F("Vit. +{0}", Speed));
+                if (Range > 0) p.Add(Loc.F("Portée +{0}", Range));
+                if (Cargo > 0) p.Add(Loc.F("Soute +{0} blindés", Cargo));
+                if (Stealth) p.Add(Loc.T("Invisible"));
                 return string.Join(" • ", p);
             }
         }
@@ -113,12 +114,12 @@ namespace GalacticTactics.Core
         }
         public static EquipDef Get(string id) => !string.IsNullOrEmpty(id) && byId.TryGetValue(id, out var d) ? d : null;
 
-        public static string SlotName(EquipSlot s, bool plural) => s switch
+        public static string SlotName(EquipSlot s, bool plural) => Loc.T(s switch
         {
             EquipSlot.Missile => plural ? "Missiles" : "Missile",
             EquipSlot.Bouclier => plural ? "Boucliers" : "Bouclier",
             _ => plural ? "Modules" : "Module",
-        };
+        });
 
         public static int Slots(UnitDef u, EquipSlot s) => s switch
         {

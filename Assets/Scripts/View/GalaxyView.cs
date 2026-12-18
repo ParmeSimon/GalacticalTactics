@@ -167,7 +167,7 @@ namespace GalacticTactics.View
             v.core = Layer(root.transform, "Core", ProceduralArt.Glow, Color.Lerp(col, Color.white, 0.7f), 0.75f * d.scale, 11);
             if (d.starClass is StarClass.Bleue or StarClass.Blanche)
                 v.flare = Layer(root.transform, "Flare", ProceduralArt.Flare, new Color(col.r, col.g, col.b, 0.5f), 2.4f * d.scale, 11);
-            // Pas d'anneau autour des planètes : le propriétaire se lit à la zone radar et à la couleur du nom.
+            // Pas d'anneau autour des planètes : le propriétaire se lit à la couleur du nom (et à la zone radar pour les siennes).
 
             if (showLabels)
             {
@@ -207,8 +207,9 @@ namespace GalacticTactics.View
                 v.core.color = coreCol;
                 if (v.label != null)
                 {
-                    var lc = owner != null ? Color.Lerp(oc, Color.white, 0.25f) : new Color(0.62f, 0.62f, 0.95f, 0.85f);
-                    lc.a *= v.brightness;
+                    // Le nom porte la couleur du propriétaire (seul repère des planètes ennemies) : il reste lisible hors radar.
+                    var lc = owner != null ? Color.Lerp(oc, Color.white, 0.1f) : new Color(0.62f, 0.62f, 0.95f, 0.85f);
+                    lc.a *= owner != null ? Mathf.Max(v.brightness, 0.8f) : v.brightness;
                     v.label.color = lc;
                 }
             }
@@ -306,12 +307,14 @@ namespace GalacticTactics.View
             for (int e = 0; e < state.empires.Count && e < radarColors.Length; e++)
                 radarColors[e] = state.empires[e].color;
 
-            // Chaque planète possédée (et repérée) projette son radar.
+            // Seuls les radars qui servent au joueur sont dessinés (les siens, ceux de ses alliés) : une planète perdue
+            // ou ennemie n'a pas de zone, son propriétaire se lit à la couleur du nom.
             int n = 0;
             foreach (var st in state.stars)
             {
                 if (n >= MaxRadarCircles) break;
-                if (!st.IsOwned || (vis != null && !vis.IsStarVisible(st))) continue;
+                if (vis != null && !vis.GivesRadar(st)) continue;
+                if (!st.IsOwned) continue;
                 int idx = state.empires.FindIndex(e => e.id == st.ownerId);
                 if (idx < 0 || idx >= radarColors.Length) continue;
                 float r = GameConfig.Radar(state, st);

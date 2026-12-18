@@ -58,7 +58,7 @@ namespace GalacticTactics.Core
     {
         static readonly Dictionary<long, PlanetSurface> cache = new();
 
-        public static string BiomeName(Biome b) => b switch
+        public static string BiomeName(Biome b) => Loc.T(b switch
         {
             Biome.Tempere => "Tempéré",
             Biome.Desert => "Désertique",
@@ -67,7 +67,7 @@ namespace GalacticTactics.Core
             Biome.Cristal => "Cristallin",
             Biome.Ocean => "Océanique",
             _ => "Volcanique",
-        };
+        });
 
         public static string BiomeKey(Biome b) => b switch
         {

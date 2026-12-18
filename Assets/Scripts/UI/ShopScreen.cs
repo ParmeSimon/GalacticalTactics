@@ -74,7 +74,7 @@ namespace GalacticTactics.UI
             UIKit.Size(shop.countdown, -1, -1, 1);
             shop.balance = UISkin.Text(head, "", 26, CrystalColor, UISkin.FontBold, TextAnchor.MiddleRight);
             UIKit.Size(shop.balance, -1, 150);
-            UIKit.Size(UISkin.Button(head, "+ CRISTAUX", () => app.ShowShop(Tab.Crystals), primary: true, fontSize: 24, wings: false), -1, 210);
+            UIKit.Size(UISkin.Button(head, Loc.T("+ CRISTAUX"), () => app.ShowShop(Tab.Crystals), primary: true, fontSize: 24, wings: false), -1, 210);
             shop.content = UIKit.NewRect(panel, "Offers");
             shop.content.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1;
             shop.Subscribe();
@@ -87,7 +87,7 @@ namespace GalacticTactics.UI
             var panel = UISkin.Panel(screen).rectTransform;
             UIKit.Place(panel, new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(1360, 650));
 
-            var title = UISkin.Text(panel, "BOUTIQUE", 40, StoneText, UISkin.FontTitle, TextAnchor.MiddleCenter);
+            var title = UISkin.Text(panel, Loc.T("BOUTIQUE"), 40, StoneText, UISkin.FontTitle, TextAnchor.MiddleCenter);
             UIKit.Place(title.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -24), new Vector2(600, 56));
             balance = UISkin.Text(panel, "", 30, CrystalColor, UISkin.FontBold, TextAnchor.MiddleRight);
             UIKit.Place(balance.rectTransform, new Vector2(1, 1), new Vector2(-50, -26), new Vector2(380, 52));
@@ -98,7 +98,7 @@ namespace GalacticTactics.UI
 
             content = UIKit.Stretch(UIKit.NewRect(panel, "Content"), 50, 30, 50, 196);
 
-            var back = UISkin.Button(screen, "RETOUR", app.ShowHub, fontSize: UIMetrics.TextButton);
+            var back = UISkin.Button(screen, Loc.T("RETOUR"), app.ShowHub, fontSize: UIMetrics.TextButton);
             UIKit.Place((RectTransform)back.transform, new Vector2(0, 0), new Vector2(100, 30), new Vector2(240, UIMetrics.MinTouch));
             countdown = UISkin.Text(screen, "", UIMetrics.TextBody, UISkin.TextWarm, UISkin.FontBold, TextAnchor.MiddleCenter);
             UIKit.Place(countdown.rectTransform, new Vector2(0.5f, 0), new Vector2(0, 48), new Vector2(700, 60));
@@ -124,8 +124,8 @@ namespace GalacticTactics.UI
             if (now >= nextRotation) { Rebuild(); return; }
             var left = nextRotation - now;
             countdown.text = compact
-                ? $"BOUTIQUE DU JOUR\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextWarm)}>Change dans {left:hh\\:mm\\:ss}</color></size>"
-                : $"Nouvelles offres dans {left:hh\\:mm\\:ss}";
+                ? Loc.T("BOUTIQUE DU JOUR") + $"\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextWarm)}>" + Loc.F("Change dans {0:hh\\:mm\\:ss}", left) + "</color></size>"
+                : Loc.F("Nouvelles offres dans {0:hh\\:mm\\:ss}", left);
         }
 
         void Show(Tab t)
@@ -138,7 +138,7 @@ namespace GalacticTactics.UI
         {
             var now = DateTime.UtcNow;
             nextRotation = Cosmetics.NextRotation(now);
-            balance.text = $"{Profile.Data.crystals} CRISTAUX";
+            balance.text = Loc.F("{0} CRISTAUX", Profile.Data.crystals);
 
             UIKit.Clear(content);
             var area = UIKit.Stretch(UIKit.NewRect(content, "Tab"));
@@ -151,7 +151,7 @@ namespace GalacticTactics.UI
             countdown.gameObject.SetActive(tab == Tab.Offers);
             UIKit.Clear(tabsRow);
             foreach (var (t, label) in Tabs)
-                UIKit.Size(UISkin.Button(tabsRow, label, () => Show(t), primary: t == tab, fontSize: 28, wings: false), -1, -1, 1);
+                UIKit.Size(UISkin.Button(tabsRow, Loc.T(label), () => Show(t), primary: t == tab, fontSize: 28, wings: false), -1, -1, 1);
             switch (tab)
             {
                 case Tab.Offers: ShowOffers(area, now); break;
@@ -189,7 +189,7 @@ namespace GalacticTactics.UI
                 int font = compact ? 24 : 28;
                 Button b;
                 if (Profile.Data.Owns(d)) b = EquipButton(card.transform, d, d.Category, font);
-                else b = UISkin.Button(card.transform, compact ? $"{d.Price}" : $"{d.Price} CRISTAUX", () => AskBuy(d),
+                else b = UISkin.Button(card.transform, compact ? $"{d.Price}" : Loc.F("{0} CRISTAUX", d.Price), () => AskBuy(d),
                     primary: true, fontSize: compact ? 30 : 28, wings: false);
                 UIKit.Size(b, compact ? 72 : 80);
             }
@@ -203,7 +203,7 @@ namespace GalacticTactics.UI
                 else Show(Tab.Crystals);
                 return;
             }
-            Confirm($"Acheter « {d.Name} » pour {d.Price} cristaux ?", () =>
+            Confirm(Loc.F("Acheter « {0} » pour {1} cristaux ?", d.Name, d.Price), () =>
             {
                 if (Profile.Data.Buy(d, DateTime.UtcNow)) Profile.Save();
             });
@@ -221,12 +221,12 @@ namespace GalacticTactics.UI
             UIKit.Size(UISkin.Text(panel.transform, question, UIMetrics.TextBody, UISkin.TextSteel, UISkin.FontBold, TextAnchor.MiddleCenter), 100);
             var row = UIKit.Row(panel.transform, UIMetrics.MinTouch, UIMetrics.TouchGap);
             row.GetComponent<LayoutElement>().flexibleHeight = 0;
-            UIKit.Size(UISkin.Button(row, "ACHETER", () =>
+            UIKit.Size(UISkin.Button(row, Loc.T("ACHETER"), () =>
             {
                 Destroy(confirm);
                 onYes();
             }, primary: true, fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
-            UIKit.Size(UISkin.Button(row, "ANNULER", () => Destroy(confirm), fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
+            UIKit.Size(UISkin.Button(row, Loc.T("ANNULER"), () => Destroy(confirm), fontSize: UIMetrics.TextButton, wings: false), -1, -1, 1);
         }
 
         // ---------------- Collection ----------------
@@ -237,7 +237,7 @@ namespace GalacticTactics.UI
             var cats = UIKit.Row(area, 80, 10);
             cats.GetComponent<LayoutElement>().flexibleHeight = 0;
             foreach (var (c, label) in CollectionTabs)
-                UIKit.Size(UISkin.Button(cats, label, () => { collectionCategory = c; Rebuild(); },
+                UIKit.Size(UISkin.Button(cats, Loc.T(label), () => { collectionCategory = c; Rebuild(); },
                     primary: c == collectionCategory, fontSize: 24, wings: false), -1, -1, 1);
 
             var holder = UIKit.NewRect(area, "List");
@@ -249,7 +249,7 @@ namespace GalacticTactics.UI
             CollectionRow(list, null);
             foreach (var d in owned) CollectionRow(list, d);
             if (owned.Count == 0)
-                UIKit.Size(UISkin.Text(list, "Aucun objet de cette catégorie pour l'instant : surveillez les offres du jour.",
+                UIKit.Size(UISkin.Text(list, Loc.T("Aucun objet de cette catégorie pour l'instant : surveillez les offres du jour."),
                     UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter), 60);
         }
 
@@ -262,7 +262,7 @@ namespace GalacticTactics.UI
             h.padding = new RectOffset(14, 14, 10, 10);
             UIKit.Size(Preview(card.transform, d), -1, 150);
             string label = d == null
-                ? $"<b>Par défaut</b>\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextDim)}>Apparence d'origine</color></size>"
+                ? $"<b>{Loc.T("Par défaut")}</b>\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextDim)}>{Loc.T("Apparence d'origine")}</color></size>"
                 : $"<b>{d.Name}</b>\n<size={UIMetrics.TextMin}><color=#{UIKit.Hex(Cosmetics.RarityColor(d.Rarity))}>{Cosmetics.RarityName(d.Rarity)}</color></size>";
             UIKit.Size(UISkin.Text(card.transform, label, 30, UISkin.TextSteel), -1, -1, 1);
             UIKit.Size(EquipButton(card.transform, d, collectionCategory), -1, 220);
@@ -271,7 +271,7 @@ namespace GalacticTactics.UI
         static Button EquipButton(Transform parent, CosmeticDef d, CosmeticCategory c, int fontSize = 28)
         {
             bool on = Profile.Equipped(c) == d;
-            var b = UISkin.Button(parent, on ? "ÉQUIPÉ" : "ÉQUIPER", () =>
+            var b = UISkin.Button(parent, Loc.T(on ? "ÉQUIPÉ" : "ÉQUIPER"), () =>
             {
                 if (d == null) Profile.Data.Unequip(c);
                 else Profile.Data.Equip(d);
@@ -302,14 +302,14 @@ namespace GalacticTactics.UI
                 float k = 0.5f + 0.12f * i; // plus gros pack, plus gros cristal
                 Img(pic, ProceduralArt.Glow, CrystalColor, new Vector2(0.5f - k / 2, 0.5f - k / 2), new Vector2(0.5f + k / 2, 0.5f + k / 2));
                 Img(pic, ProceduralArt.Flare, Color.white, new Vector2(0.3f, 0.3f), new Vector2(0.7f, 0.7f));
-                UIKit.Size(UISkin.Text(card.transform, $"{pack.Crystals}\n<size=24>CRISTAUX</size>", 40, CrystalColor, UISkin.FontBold,
+                UIKit.Size(UISkin.Text(card.transform, $"{pack.Crystals}\n<size=24>{Loc.T("CRISTAUX")}</size>", 40, CrystalColor, UISkin.FontBold,
                     TextAnchor.MiddleCenter), 100);
                 string price = store != null ? store.Price(pack) : null;
                 var b = UISkin.Button(card.transform, price ?? "…", () => store.Buy(pack), primary: true, fontSize: 30, wings: false);
                 b.interactable = price != null;
                 UIKit.Size(b, 80);
             }
-            string note = store != null && store.Ready ? "Paiement sécurisé par l'App Store." : "Connexion à l'App Store…";
+            string note = Loc.T(store != null && store.Ready ? "Paiement sécurisé par l'App Store." : "Connexion à l'App Store…");
             UIKit.Size(UISkin.Text(area, note, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleCenter), 34);
         }
 
@@ -345,7 +345,7 @@ namespace GalacticTactics.UI
                     Img(rt, ProceduralArt.Glow, new Color(d.Secondary.r, d.Secondary.g, d.Secondary.b, 0.7f), new Vector2(0.35f, -0.2f), new Vector2(1.3f, 1.1f), keepAspect: false);
                     break;
                 case CosmeticCategory.Title:
-                    UIKit.Stretch(UISkin.Text(rt, $"« {d.Name} »", 26, d.Primary, UISkin.FontTitle, TextAnchor.MiddleCenter).rectTransform, 8, 4, 8, 4);
+                    UIKit.Stretch(UISkin.Text(rt, Loc.F("« {0} »", d.Name), 26, d.Primary, UISkin.FontTitle, TextAnchor.MiddleCenter).rectTransform, 8, 4, 8, 4);
                     break;
                 case CosmeticCategory.ShipSkin:
                     Img(rt, ProceduralArt.Glow, new Color(d.Secondary.r, d.Secondary.g, d.Secondary.b, 0.6f), new Vector2(0.1f, 0f), new Vector2(0.9f, 1f));

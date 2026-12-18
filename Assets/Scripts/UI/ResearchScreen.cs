@@ -86,7 +86,7 @@ namespace GalacticTactics.UI
             tabsRow = UIKit.NewRect(head, "Tabs");
             UIKit.Size(tabsRow, -1, -1, 1);
             UIKit.HLayout(tabsRow, UIMetrics.TouchGap);
-            UIKit.Size(UISkin.Button(head, "FERMER", () => onClose?.Invoke(), fontSize: 26, wings: false), -1, 170);
+            UIKit.Size(UISkin.Button(head, Loc.T("FERMER"), () => onClose?.Invoke(), fontSize: 26, wings: false), -1, 170);
 
             // Grille des technologies disponibles (défilement vertical).
             area = UIKit.NewRect(inner, "Grid");
@@ -190,19 +190,19 @@ namespace GalacticTactics.UI
             foreach (var t in tabs)
             {
                 int level = Research.Level(s, e, t.Category);
-                string centres = level == 0 ? "Aucun centre" : level == 1 ? "1 centre" : $"{level} centres";
+                string centres = level == 0 ? Loc.T("Aucun centre") : level == 1 ? Loc.T("1 centre") : Loc.F("{0} centres", level);
                 bool active = running != null && running.Category == t.Category;
                 t.BarRoot.SetActive(active);
                 if (active)
                 {
                     bool stalled = Stalled();
-                    string state = stalled ? "En attente" : $"En cours {GameConfig.Duration(Research.SecondsLeft(s, e))}";
+                    string state = stalled ? Loc.T("En attente") : Loc.F("En cours {0}", GameConfig.Duration(Research.SecondsLeft(s, e)));
                     t.Status.text = $"{centres}  •  <color=#{UIKit.Hex(stalled ? UIKit.Bad : UIKit.Gold)}>{state}</color>";
                     continue;
                 }
                 int count = Research.Available(s, e, t.Category).Count();
-                t.Status.text = count > 0 ? $"{centres}  •  <color=#{UIKit.Hex(UIKit.Gold)}>{count} à découvrir</color>"
-                              : AllKnown(t.Category) ? "Tout est découvert" : centres;
+                t.Status.text = count > 0 ? $"{centres}  •  <color=#{UIKit.Hex(UIKit.Gold)}>{Loc.F("{0} à découvrir", count)}</color>"
+                              : AllKnown(t.Category) ? Loc.T("Tout est découvert") : centres;
             }
         }
 
@@ -357,7 +357,7 @@ namespace GalacticTactics.UI
             var box = UIKit.Stretch(UIKit.NewRect(content, "Empty"), 60, 0, 60, 0);
             UIKit.VLayout(box, 12, 0, TextAnchor.MiddleCenter);
             UIKit.Size(Picture(box, done ? EmblemSprite(tab) : CentreSprite(tab)), 260);
-            UIKit.Size(UISkin.Text(box, done ? "DOMAINE MAÎTRISÉ" : "AUCUNE RECHERCHE POSSIBLE ICI", 40, UISkin.TextWarm,
+            UIKit.Size(UISkin.Text(box, done ? Loc.T("DOMAINE MAÎTRISÉ") : Loc.T("AUCUNE RECHERCHE POSSIBLE ICI"), 40, UISkin.TextWarm,
                 UISkin.FontTitle, TextAnchor.MiddleCenter), 60);
             UIKit.Size(UISkin.Text(box, NextStep(), UIMetrics.TextBody, UISkin.TextSteel, UISkin.FontBody, TextAnchor.MiddleCenter), 80);
         }
@@ -370,20 +370,20 @@ namespace GalacticTactics.UI
         /// </summary>
         string NextStep()
         {
-            if (AllKnown(tab)) return "Tout est découvert dans ce domaine.";
+            if (AllKnown(tab)) return Loc.T("Tout est découvert dans ce domaine.");
             var waiting = Research.WaitingForCentres(s, e, tab).ToList();
             if (waiting.Count > 0)
             {
                 int level = Research.Level(s, e, tab), need = waiting.Min(t => t.Level);
                 int count = waiting.Count(t => t.Level == need);
                 string centre = GameConfig.Buildings[Research.CentreOf(tab)].Name; // le nom du menu de construction
-                string build = need - level > 1 ? $"Construisez {need - level} centres de plus ({centre})"
-                             : level == 0 ? $"Construisez un {centre}"
-                             : $"Construisez un {need}e {centre}";
-                return $"{build} pour ouvrir {count} nouvelle{(count > 1 ? "s" : "")} technologie{(count > 1 ? "s" : "")}.";
+                string build = need - level > 1 ? Loc.F("Construisez {0} centres de plus ({1})", need - level, centre)
+                             : level == 0 ? Loc.F("Construisez un {0}", centre)
+                             : Loc.F("Construisez un {0}e {1}", need, centre);
+                return count > 1 ? Loc.F("{0} pour ouvrir {1} nouvelles technologies.", build, count) : Loc.F("{0} pour ouvrir {1} nouvelle technologie.", build, count);
             }
             if (Research.Available(s, e, tab).Any()) return null;
-            return "La suite de ce domaine dépend de vos recherches dans les autres domaines.";
+            return Loc.T("La suite de ce domaine dépend de vos recherches dans les autres domaines.");
         }
 
         // ---------------- Mise à jour ----------------
@@ -421,14 +421,14 @@ namespace GalacticTactics.UI
             if (e.researching == t.Id)
             {
                 bool stalled = Stalled();
-                c.Left.text = stalled ? "EN ATTENTE" : $"EN COURS  {Percent(progress)}";
+                c.Left.text = stalled ? Loc.T("EN ATTENTE") : Loc.F("EN COURS  {0}", Percent(progress));
                 c.Left.color = stalled ? UIKit.Bad : UIKit.Gold;
                 c.Right.text = stalled ? Percent(progress) : GameConfig.Duration(TimeLeft(t));
                 return;
             }
-            c.Left.text = progress > 0 ? $"Arrêtée à {Percent(progress)}" : GameConfig.Money(t.Cost);
+            c.Left.text = progress > 0 ? Loc.F("Arrêtée à {0}", Percent(progress)) : GameConfig.Money(t.Cost);
             c.Left.color = progress > 0 ? UISkin.TextSteel : UISkin.TextWarm;
-            c.Right.text = (progress > 0 ? "reste " : "") + GameConfig.Duration(TimeLeft(t));
+            c.Right.text = progress > 0 ? Loc.F("reste {0}", GameConfig.Duration(TimeLeft(t))) : GameConfig.Duration(TimeLeft(t));
         }
 
         void Select(TechDef t)
@@ -448,22 +448,23 @@ namespace GalacticTactics.UI
             bool can = Research.CanResearch(s, e, t, out var why);
             if (startButton != null) startButton.interactable = can;
 
-            detailInfo.text = (Research.Progress(e, t) > 0 ? "Reste " : "") +
-                              $"{GameConfig.Money(Research.CostLeft(e, t))}  •  {GameConfig.Duration(TimeLeft(t))}";
+            string costTime = $"{GameConfig.Money(Research.CostLeft(e, t))}  •  {GameConfig.Duration(TimeLeft(t))}";
+            detailInfo.text = Research.Progress(e, t) > 0 ? Loc.F("Reste {0}", costTime) : costTime;
 
             // Dernière ligne : ce qui bloque, sinon ce que la technologie ouvre ensuite.
             var current = Research.Get(e.researching);
             if (running && Stalled())
-                Last(e.money <= 0 ? "En attente : vos caisses sont vides." : "En attente : il manque des centres de recherche.", UIKit.Bad);
+                Last(e.money <= 0 ? Loc.T("En attente : vos caisses sont vides.") : Loc.T("En attente : il manque des centres de recherche."), UIKit.Bad);
             else if (!running && current != null)
-                Last($"Une seule recherche à la fois : {current.Name} ({Research.CategoryName(current.Category)})" +
-                     (Stalled() ? " est en attente." : $" se termine dans {GameConfig.Duration(Research.SecondsLeft(s, e))}."), UIKit.Gold);
+                Last(Stalled()
+                    ? Loc.F("Une seule recherche à la fois : {0} ({1}) est en attente.", current.Name, Research.CategoryName(current.Category))
+                    : Loc.F("Une seule recherche à la fois : {0} ({1}) se termine dans {2}.", current.Name, Research.CategoryName(current.Category), GameConfig.Duration(Research.SecondsLeft(s, e))), UIKit.Gold);
             else if (!running && !can)
                 Last(why, UIKit.Bad);
             else
             {
                 var next = Research.LeadsTo(t).Where(x => !Research.Knows(e, x.Id)).Select(x => x.Name).ToList();
-                Last(next.Count == 0 ? "" : "Mène à : " + string.Join(", ", next.Take(3)) + (next.Count > 3 ? $" (+{next.Count - 3})" : ""), UISkin.TextDim);
+                Last(next.Count == 0 ? "" : Loc.F("Mène à : {0}", string.Join(", ", next.Take(3)) + (next.Count > 3 ? $" (+{next.Count - 3})" : "")), UISkin.TextDim);
             }
         }
 
@@ -493,10 +494,10 @@ namespace GalacticTactics.UI
             UIKit.Size(detailLast, 30);
 
             if (e.researching == t.Id)
-                UIKit.Size(UISkin.Button(detail, "ARRÊTER", () => { Research.Stop(e); RebuildGrid(); }, fontSize: 28, wings: false), -1, 250);
+                UIKit.Size(UISkin.Button(detail, Loc.T("ARRÊTER"), () => { Research.Stop(e); RebuildGrid(); }, fontSize: 28, wings: false), -1, 250);
             else
             {
-                startButton = UISkin.Button(detail, "RECHERCHER", () => { if (Research.Start(s, e, t)) RebuildGrid(); }, primary: true, fontSize: 28, wings: false);
+                startButton = UISkin.Button(detail, Loc.T("RECHERCHER"), () => { if (Research.Start(s, e, t)) RebuildGrid(); }, primary: true, fontSize: 28, wings: false);
                 UIKit.Size(startButton, -1, 250);
             }
         }
@@ -520,10 +521,14 @@ namespace GalacticTactics.UI
         static string Effect(TechDef t, bool brief)
         {
             string text = t.Description.Replace(" M hab", "\u00A0M\u00A0hab"); // jamais « 16 » et « M hab. » sur deux lignes
-            int cut = text.IndexOf(". Demande", StringComparison.Ordinal);
+            // Phrase des prérequis, selon la langue : « . Demande … », « . Requires … », « . … 필요. » (toujours la dernière).
+            bool korean = Loc.Current == Language.Korean;
+            int cut = korean
+                ? (text.EndsWith(" 필요.", StringComparison.Ordinal) ? text.LastIndexOf(". ", text.Length - 2, StringComparison.Ordinal) : -1)
+                : text.IndexOf(Loc.Current == Language.English ? ". Requires" : ". Demande", StringComparison.Ordinal);
             if (cut >= 0) text = text.Substring(0, cut + 1);
             for (int i = 0; brief && i + 2 < text.Length; i++)
-                if (text[i] == '.' && text[i + 1] == ' ' && char.IsUpper(text[i + 2])) return text.Substring(0, i + 1);
+                if (text[i] == '.' && text[i + 1] == ' ' && (korean ? !char.IsWhiteSpace(text[i + 2]) : char.IsUpper(text[i + 2]))) return text.Substring(0, i + 1);
             return text;
         }
 

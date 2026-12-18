@@ -62,7 +62,7 @@ namespace GalacticTactics.Core
             e.met = true;
             e.opinion = NaturalOpinion(s, e, ignoreWar: true);
             e.offerAfter = s.gameTime + 120;
-            events?.Add($"Premier contact avec les {e.name} : la diplomatie est ouverte.");
+            events?.Add(Loc.F("Premier contact avec les {0} : la diplomatie est ouverte.", Loc.T(e.name)));
         }
 
         /// <summary>Opinion vers laquelle le rival revient avec le temps.</summary>
@@ -113,11 +113,11 @@ namespace GalacticTactics.Core
         static bool Possible(GameState s, EmpireData e, Treaty t, out string reason)
         {
             reason = null;
-            if (e == null || e.isPlayer || !e.met) reason = "Peuple inconnu";
-            else if (!IsAlive(s, e)) reason = "Empire vaincu";
-            else if (IsSigned(e, t)) reason = "En vigueur";
-            else if (e.distrust > 0) reason = "Vous les avez trahis";
-            else if (t != Treaty.Paix && e.relation == Relation.Guerre) reason = "Faites d'abord la paix";
+            if (e == null || e.isPlayer || !e.met) reason = Loc.T("Peuple inconnu");
+            else if (!IsAlive(s, e)) reason = Loc.T("Empire vaincu");
+            else if (IsSigned(e, t)) reason = Loc.T("En vigueur");
+            else if (e.distrust > 0) reason = Loc.T("Vous les avez trahis");
+            else if (t != Treaty.Paix && e.relation == Relation.Guerre) reason = Loc.T("Faites d'abord la paix");
             return reason == null;
         }
 
@@ -128,7 +128,7 @@ namespace GalacticTactics.Core
             if (!Possible(s, e, t, out reason)) return false;
             int required = Required(s, e, t);
             if (Math.Round(e.opinion) >= required) return true;
-            reason = $"Opinion {required:+0;-0;0} requise";
+            reason = Loc.F("Opinion {0:+0;-0;0} requise", required);
             return false;
         }
 
@@ -257,7 +257,7 @@ namespace GalacticTactics.Core
                 if (e.distrust > 0)
                 {
                     e.distrust = Math.Max(0f, e.distrust - dt / 60f);
-                    if (e.distrust <= 0 && IsAlive(s, e)) events?.Add($"Les {e.name} ont digéré votre trahison : ils acceptent de nouveau de négocier.");
+                    if (e.distrust <= 0 && IsAlive(s, e)) events?.Add(Loc.F("Les {0} ont digéré votre trahison : ils acceptent de nouveau de négocier.", Loc.T(e.name)));
                 }
                 float gap = NaturalOpinion(s, e) - e.opinion, step = DriftPerMin * dt / 60f;
                 e.opinion += Math.Max(-step, Math.Min(step, gap));
@@ -278,7 +278,7 @@ namespace GalacticTactics.Core
                 && s.gameTime >= e.peaceSince + MinPeaceMinutes * 60)
             {
                 BreakAll(s, e);
-                events?.Add($"Les {e.name} rompent la paix et vous déclarent la guerre !");
+                events?.Add(Loc.F("Les {0} rompent la paix et vous déclarent la guerre !", Loc.T(e.name)));
                 return;
             }
             if (e.offer != Treaty.Aucun || s.gameTime < e.offerAfter) return;
@@ -289,29 +289,34 @@ namespace GalacticTactics.Core
                 e.offer = t;
                 e.offerUntil = s.gameTime + OfferMinutes * 60;
                 e.offerAfter = e.offerUntil + OfferPause * 60;
-                events?.Add($"Les {e.name} vous proposent {Name(t)} : ouvrez la diplomatie pour répondre.");
+                events?.Add(Loc.F(t switch
+                {
+                    Treaty.Paix => "Les {0} vous proposent la paix : ouvrez la diplomatie pour répondre.",
+                    Treaty.Commerce => "Les {0} vous proposent un accord commercial : ouvrez la diplomatie pour répondre.",
+                    _ => "Les {0} vous proposent une alliance : ouvrez la diplomatie pour répondre.",
+                }, Loc.T(e.name)));
                 return;
             }
         }
 
         // ---------------- Textes ----------------
 
-        public static string Name(Treaty t) => t switch
+        public static string Name(Treaty t) => Loc.T(t switch
         {
             Treaty.Paix => "la paix",
             Treaty.Commerce => "un accord commercial",
             Treaty.Alliance => "une alliance",
             _ => "",
-        };
+        });
 
-        public static string Name(Relation r) => r switch
+        public static string Name(Relation r) => Loc.T(r switch
         {
             Relation.Paix => "En paix",
             Relation.Alliance => "Alliés",
             _ => "En guerre",
-        };
+        });
 
         public static string OpinionName(float o) =>
-            o <= -50 ? "haine" : o <= -15 ? "hostile" : o < 15 ? "neutre" : o < 50 ? "cordiale" : "amicale";
+            Loc.T(o <= -50 ? "haine" : o <= -15 ? "hostile" : o < 15 ? "neutre" : o < 50 ? "cordiale" : "amicale");
     }
 }

@@ -137,12 +137,32 @@ namespace GalacticTactics.Core
         {
             var parts = new List<string>();
             foreach (var g in units.GroupBy(t => t).OrderByDescending(g => GameConfig.Units[g.Key].Hull))
-            {
-                var name = GameConfig.Units[g.Key].Name.ToLowerInvariant();
-                int n = g.Count();
-                parts.Add(n > 1 ? $"{n} {name.Replace(" ", "s ")}s" : $"1 {name}");
-            }
-            return parts.Count > 0 ? string.Join(", ", parts) : "aucun blindé";
+                parts.Add(Counted(g.Key, g.Count()));
+            return parts.Count > 0 ? string.Join(", ", parts) : Loc.T("aucun blindé");
+        }
+
+        /// <summary>Formats « 1 chasseur » / « {0} chasseurs » : une clé de traduction par unité et par nombre.</summary>
+        static readonly Dictionary<UnitType, (string one, string many)> CountFormats = new()
+        {
+            [UnitType.Blinde] = ("1 blindé léger", "{0} blindés légers"),
+            [UnitType.CharLourd] = ("1 char lourd", "{0} chars lourds"),
+            [UnitType.Artillerie] = ("1 artillerie mobile", "{0} artilleries mobiles"),
+            [UnitType.VaisseauColon] = ("1 vaisseau colon", "{0} vaisseaux colons"),
+            [UnitType.Chasseur] = ("1 chasseur", "{0} chasseurs"),
+            [UnitType.SuperChasseur] = ("1 super chasseur", "{0} supers chasseurs"),
+            [UnitType.Intercepteur] = ("1 intercepteur", "{0} intercepteurs"),
+            [UnitType.Destroyer] = ("1 destroyer", "{0} destroyers"),
+            [UnitType.DestroyerLourd] = ("1 destroyer lourd", "{0} destroyers lourds"),
+            [UnitType.Corvette] = ("1 corvette", "{0} corvettes"),
+            [UnitType.CorvetteLourde] = ("1 corvette lourde", "{0} corvettes lourdes"),
+            [UnitType.VaisseauAmiral] = ("1 vaisseau amiral", "{0} vaisseaux amiraux"),
+        };
+
+        /// <summary>« 3 chasseurs », « 1 char lourd »… dans la langue du joueur.</summary>
+        static string Counted(UnitType t, int n)
+        {
+            if (CountFormats.TryGetValue(t, out var f)) return n > 1 ? Loc.F(f.many, n) : Loc.T(f.one);
+            return n > 1 ? $"{n} {Plural(t)}" : $"1 {GameConfig.Units[t].Name.ToLowerInvariant()}";
         }
 
         // ---------------- Blindés embarqués ----------------
@@ -252,15 +272,15 @@ namespace GalacticTactics.Core
         public static bool CanBuild(GameState s, StarData star, BuildingType b, out string reason)
         {
             var e = s.Empire(star.ownerId);
-            if (e == null) { reason = "Planète non colonisée"; return false; }
+            if (e == null) { reason = Loc.T("Planète non colonisée"); return false; }
             var def = GameConfig.Buildings[b];
-            if (!def.Buildable) { reason = "Ne se construit pas"; return false; }
-            if (!Research.IsUnlocked(e, b)) { reason = "Recherche : " + Research.TechFor(b).Name; return false; }
-            if (star.queue.Exists(IsColonyCentre)) { reason = "Centre de colonie en construction"; return false; }
-            if (def.Unique && star.Has(b)) { reason = "Déjà construit"; return false; }
-            if (def.Unique && star.IsQueued(b)) { reason = "En construction"; return false; }
-            if (e.money < def.Cost) { reason = "Fonds insuffisants"; return false; } // payé en entier à la pose
-            if (Surface.FindSpot(s, star, b) == null) { reason = "Plus de place"; return false; }
+            if (!def.Buildable) { reason = Loc.T("Ne se construit pas"); return false; }
+            if (!Research.IsUnlocked(e, b)) { reason = Loc.F("Recherche : {0}", Research.TechFor(b).Name); return false; }
+            if (star.queue.Exists(IsColonyCentre)) { reason = Loc.T("Centre de colonie en construction"); return false; }
+            if (def.Unique && star.Has(b)) { reason = Loc.T("Déjà construit"); return false; }
+            if (def.Unique && star.IsQueued(b)) { reason = Loc.T("En construction"); return false; }
+            if (e.money < def.Cost) { reason = Loc.T("Fonds insuffisants"); return false; } // payé en entier à la pose
+            if (Surface.FindSpot(s, star, b) == null) { reason = Loc.T("Plus de place"); return false; }
             reason = null;
             return true;
         }
@@ -309,14 +329,14 @@ namespace GalacticTactics.Core
         {
             var e = s.Empire(star.ownerId);
             var def = GameConfig.Units[u];
-            if (e == null) { reason = "Planète non colonisée"; return false; }
-            if (!Research.IsUnlocked(e, u)) { reason = "Recherche : " + Research.TechFor(u).Name; return false; }
+            if (e == null) { reason = Loc.T("Planète non colonisée"); return false; }
+            if (!Research.IsUnlocked(e, u)) { reason = Loc.F("Recherche : {0}", Research.TechFor(u).Name); return false; }
             if (!HasFactory(star, LaneOf(u)))
             {
-                reason = "Nécessite : " + GameConfig.Buildings[def.RequiredBuilding].Name;
+                reason = Loc.F("Nécessite : {0}", GameConfig.Buildings[def.RequiredBuilding].Name);
                 return false;
             }
-            if (e.money <= 0) { reason = "Fonds insuffisants"; return false; } // le prix est payé pendant la fabrication
+            if (e.money <= 0) { reason = Loc.T("Fonds insuffisants"); return false; } // le prix est payé pendant la fabrication
             reason = null;
             return true;
         }
@@ -388,9 +408,9 @@ namespace GalacticTactics.Core
         public static bool CanUpgradeRadar(EmpireData e, out string reason)
         {
             var next = NextRadar(e);
-            if (next == null) { reason = "Niveau maximal atteint"; return false; }
-            if (e.radarUpgrading) { reason = "Amélioration en cours"; return false; }
-            if (e.money < next.Cost) { reason = "Fonds insuffisants"; return false; }
+            if (next == null) { reason = Loc.T("Niveau maximal atteint"); return false; }
+            if (e.radarUpgrading) { reason = Loc.T("Amélioration en cours"); return false; }
+            if (e.money < next.Cost) { reason = Loc.T("Fonds insuffisants"); return false; }
             reason = null;
             return true;
         }
@@ -575,10 +595,10 @@ namespace GalacticTactics.Core
             }
             b += f.CargoCount; // blindés embarqués
             var parts = new List<string>();
-            if (v > 0) parts.Add(v + "V");
-            if (c > 0) parts.Add(c + "C");
-            if (b > 0) parts.Add(b + "B");
-            return $"Flotte ({string.Join(" ", parts)})";
+            if (v > 0) parts.Add(Loc.F("{0}V", v));
+            if (c > 0) parts.Add(Loc.F("{0}C", c));
+            if (b > 0) parts.Add(Loc.F("{0}B", b));
+            return Loc.F("Flotte ({0})", string.Join(" ", parts));
         }
 
         /// <summary>Composition lisible : « 1 destroyer, 3 chasseurs ».</summary>
@@ -586,7 +606,7 @@ namespace GalacticTactics.Core
         {
             var parts = new List<string>();
             foreach (var g in f.Ships.GroupBy(t => t).OrderByDescending(g => GameConfig.Units[g.Key].Hull))
-                parts.Add($"{g.Count()} {(g.Count() > 1 ? Plural(g.Key) : GameConfig.Units[g.Key].Name.ToLowerInvariant())}");
+                parts.Add(Counted(g.Key, g.Count()));
             return string.Join(", ", parts);
         }
 
@@ -629,7 +649,7 @@ namespace GalacticTactics.Core
                 e.radarLevel++;
                 e.radarUpgrading = false;
                 e.radarProgress = 0;
-                if (e.isPlayer) events.Add($"{next.Name} opérationnel : portée {RadarRange(e, next):0} sur toutes vos planètes.");
+                if (e.isPlayer) events.Add(Loc.F("{0} opérationnel : portée {1:0} sur toutes vos planètes.", next.Name, RadarRange(e, next)));
             }
 
             // Production : sur chaque planète, la première commande de chaque chaîne (bâtiments, vaisseaux,
@@ -674,7 +694,7 @@ namespace GalacticTactics.Core
                 {
                     // La flotte à rejoindre n'existe plus, ou c'est un colon parti fonder une colonie.
                     f.targetFleetId = 0;
-                    if (f.ownerId == player.id) events.Add($"{FleetName(f)} : plus de flotte à rejoindre, en attente d'ordres.");
+                    if (f.ownerId == player.id) events.Add(Loc.F("{0} : plus de flotte à rejoindre, en attente d'ordres.", FleetName(f)));
                     continue;
                 }
                 var target = s.Star(f.targetStarId);
@@ -692,7 +712,7 @@ namespace GalacticTactics.Core
                 {
                     string name = FleetName(f);
                     Merge(s, f, join);
-                    if (f.ownerId == player.id) events.Add($"{name} a rejoint sa cible : {FleetName(join)}.");
+                    if (f.ownerId == player.id) events.Add(Loc.F("{0} a rejoint sa cible : {1}.", name, FleetName(join)));
                     continue;
                 }
                 if (f.moveToPoint || target == null)
@@ -725,7 +745,7 @@ namespace GalacticTactics.Core
                 if (item.building == BuildingType.CentreColonie)
                 {
                     Population.Settle(st, Population.Colonists);
-                    if (mine) events.Add($"Centre de colonie terminé sur {st.name} : les colons s'installent.");
+                    if (mine) events.Add(Loc.F("Centre de colonie terminé sur {0} : les colons s'installent.", st.name));
                 }
             }
             else if (!GameConfig.Units[item.unit].IsShip)
@@ -753,8 +773,8 @@ namespace GalacticTactics.Core
                 fleet.type = Lead(fleet);
             }
             int made = item.isBuilding ? 1 : GameConfig.Units[item.unit].Group;
-            if (mine) events.Add(made > 1 ? $"{st.name} : escadrille de {made} {item.Name.ToLowerInvariant()}s terminée."
-                                          : $"{st.name} : {item.Name} terminé.");
+            if (mine) events.Add(made > 1 ? Loc.F("{0} : escadrille de {1} {2}s terminée.", st.name, made, item.Name.ToLowerInvariant())
+                                          : Loc.F("{0} : {1} terminé.", st.name, item.Name));
         }
 
         static void OnArrival(GameState s, FleetData f, StarData star, List<string> events)
@@ -777,12 +797,12 @@ namespace GalacticTactics.Core
                     tileX = spot?.x ?? -1, tileY = spot?.y ?? -1,
                 });
                 s.fleets.Remove(f);
-                if (mine) events.Add($"Nouvelle colonie fondée sur {star.name} !");
-                else if (s.knownStars.Contains(star.id)) events.Add($"Les {s.Empire(f.ownerId).name} ont colonisé {star.name}.");
+                if (mine) events.Add(Loc.F("Nouvelle colonie fondée sur {0} !", star.name));
+                else if (s.knownStars.Contains(star.id)) events.Add(Loc.F("Les {0} ont colonisé {1}.", Loc.T(s.Empire(f.ownerId).name), star.name));
             }
             else if (mine && star.ownerId != f.ownerId)
             {
-                events.Add($"{star.name} est déjà occupée : votre vaisseau colon attend de nouveaux ordres.");
+                events.Add(Loc.F("{0} est déjà occupée : votre vaisseau colon attend de nouveaux ordres.", star.name));
             }
         }
     }

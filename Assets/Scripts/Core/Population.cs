@@ -34,10 +34,11 @@ namespace GalacticTactics.Core
     /// <summary>Palier d'impôt : nom, taux et effet sur le moral.</summary>
     public readonly struct TaxLevel
     {
-        public readonly string Name;
+        readonly string name;
+        public string Name => Loc.T(name);
         public readonly int Rate;      // % prélevé
         public readonly float Morale;  // effet sur le moral
-        public TaxLevel(string name, int rate, float morale) { Name = name; Rate = rate; Morale = morale; }
+        public TaxLevel(string name, int rate, float morale) { this.name = name; Rate = rate; Morale = morale; }
     }
 
     /// <summary>
@@ -141,8 +142,8 @@ namespace GalacticTactics.Core
             double pop = st.population;
             Need Cover(string name, double supply, BuildingType fix) => new Need
             {
-                Name = name,
-                Detail = $"{GameConfig.People(supply)} / {GameConfig.People(pop)} hab.",
+                Name = Loc.T(name),
+                Detail = Loc.F("{0} / {1} hab.", GameConfig.People(supply), GameConfig.People(pop)),
                 Met = supply >= pop,
                 Penalty = Shortage(supply, pop, NeedPenaltyMax),
                 Fix = fix,
@@ -156,16 +157,16 @@ namespace GalacticTactics.Core
                 Cover("Incendie", p.Fire, BuildingType.CasernePompiers),
                 new Need
                 {
-                    Name = "Énergie",
-                    Detail = $"{p.EnergyProduced} produite / {p.EnergyNeeded} utilisée",
+                    Name = Loc.T("Énergie"),
+                    Detail = Loc.F("{0} produite / {1} utilisée", p.EnergyProduced, p.EnergyNeeded),
                     Met = p.EnergyRatio >= 1f,
                     Penalty = Shortage(p.EnergyProduced, p.EnergyNeeded, SupportPenaltyMax),
                     Fix = BuildingType.CentraleSolaire,
                 },
                 new Need
                 {
-                    Name = "Main-d'œuvre",
-                    Detail = $"{GameConfig.People(p.WorkersAvailable)} actifs / {GameConfig.People(p.WorkersNeeded)} emplois",
+                    Name = Loc.T("Main-d'œuvre"),
+                    Detail = Loc.F("{0} actifs / {1} emplois", GameConfig.People(p.WorkersAvailable), GameConfig.People(p.WorkersNeeded)),
                     Met = p.WorkerRatio >= 1f,
                     Penalty = Shortage(p.WorkersAvailable, p.WorkersNeeded, SupportPenaltyMax),
                     Fix = BuildingType.Maisons,
@@ -223,8 +224,8 @@ namespace GalacticTactics.Core
                 st.population = Math.Max(1000, st.population + GrowthPerMinute(st) * minutes);
                 if (st.ownerId == s.playerEmpireId && events != null)
                 {
-                    if (!wasRioting && IsRioting(st)) events.Add($"Émeutes sur {st.name} : plus aucun impôt n'y est perçu !");
-                    else if (wasRioting && !IsRioting(st)) events.Add($"Le calme est revenu sur {st.name}.");
+                    if (!wasRioting && IsRioting(st)) events.Add(Loc.F("Émeutes sur {0} : plus aucun impôt n'y est perçu !", st.name));
+                    else if (wasRioting && !IsRioting(st)) events.Add(Loc.F("Le calme est revenu sur {0}.", st.name));
                 }
             }
         }

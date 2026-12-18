@@ -15,8 +15,12 @@ namespace GalacticTactics.Core
     public class DifficultyDef
     {
         public Difficulty Level;
-        public string Name;
-        public string Tagline;
+        string name, tagline;
+        /// <summary>Nom affiché, traduit. Pour les sauvegardes : NameFr.</summary>
+        public string Name { get => Loc.T(name); set => name = value; }
+        /// <summary>Nom français, tel que stocké dans les sauvegardes.</summary>
+        public string NameFr => name;
+        public string Tagline { get => Loc.T(tagline); set => tagline = value; }
 
         // ---- Départ du joueur ----
         public int StartPlanets = 1;                // 2 : une colonie déjà fondée près de la capitale
@@ -40,7 +44,7 @@ namespace GalacticTactics.Core
 
         /// <summary>Longueur maximale d'une ligne d'effet : une seule ligne sur l'écran d'un téléphone.</summary>
         public const int EffectMaxChars = 36;
-        /// <summary>Nombre maximal de lignes d'effets : la place entre le slogan et le bouton LANCER LA PARTIE.</summary>
+        /// <summary>Nombre maximal de lignes d'effets : la place entre le slogan et le bouton SUIVANT.</summary>
         public const int EffectMaxLines = 4;
 
         /// <summary>
@@ -53,26 +57,37 @@ namespace GalacticTactics.Core
             {
                 string planets = Town switch
                 {
-                    StartTown.Complete => StartPlanets > 1 ? $"{StartPlanets} planètes, villes complètes" : "1 planète, ville complète",
-                    StartTown.Reduite => "1 planète, peu de bâtiments",
-                    _ => "1 planète vide",
+                    StartTown.Complete => StartPlanets > 1 ? Loc.F("{0} planètes, villes complètes", StartPlanets) : Loc.T("1 planète, ville complète"),
+                    StartTown.Reduite => Loc.T("1 planète, peu de bâtiments"),
+                    _ => Loc.T("1 planète vide"),
                 };
-                string resources = GameConfig.Money(StartMoney) +
-                                   (StartArmored > 0 ? $", {StartArmored} blindé{(StartArmored > 1 ? "s" : "")}" : ", aucun blindé") +
-                                   (PlayerIncome != 1f ? $", revenus {Percent(PlayerIncome)}" : "");
-                string fleet = StartDestroyers + StartFighters == 0
-                    ? (StartColonShip ? "Un vaisseau colon, aucune flotte" : "Aucun vaisseau")
-                    : $"{Count(StartDestroyers, "destroyer")}{(StartDestroyers > 0 && StartFighters > 0 ? " + " : "")}{Count(StartFighters, "chasseur")}" +
-                      (StartColonShip ? " + colon" : "");
-                string rivals = AiIncome == 1f && AiThinkSeconds == 5f && AiMaxColonShips <= 2
-                    ? "Rivaux équilibrés"
-                    : "Rivaux" + (AiIncome != 1f ? $" : revenus {Percent(AiIncome)}" : "") +
-                      (AiThinkSeconds > 5f ? ", lents" : AiThinkSeconds < 5f ? ", réactifs" : AiMaxColonShips > 2 ? $", {AiMaxColonShips} colons" : "");
+                string resources = GameConfig.Money(StartMoney) + ", " +
+                                   (StartArmored > 1 ? Loc.F("{0} blindés", StartArmored)
+                                    : StartArmored == 1 ? Loc.F("{0} blindé", StartArmored) : Loc.T("aucun blindé")) +
+                                   (PlayerIncome != 1f ? ", " + Loc.F("revenus {0}", Percent(PlayerIncome)) : "");
+                string fleet;
+                if (StartDestroyers + StartFighters == 0)
+                    fleet = StartColonShip ? Loc.T("Un vaisseau colon, aucune flotte") : Loc.T("Aucun vaisseau");
+                else
+                {
+                    var parts = new List<string>();
+                    if (StartDestroyers > 0) parts.Add(StartDestroyers > 1 ? Loc.F("{0} destroyers", StartDestroyers) : Loc.F("{0} destroyer", StartDestroyers));
+                    if (StartFighters > 0) parts.Add(StartFighters > 1 ? Loc.F("{0} chasseurs", StartFighters) : Loc.F("{0} chasseur", StartFighters));
+                    if (StartColonShip) parts.Add(Loc.T("colon"));
+                    fleet = string.Join(" + ", parts);
+                }
+                string rivals;
+                if (AiIncome == 1f && AiThinkSeconds == 5f && AiMaxColonShips <= 2) rivals = Loc.T("Rivaux équilibrés");
+                else
+                {
+                    rivals = AiIncome != 1f ? Loc.F("Rivaux : revenus {0}", Percent(AiIncome)) : Loc.T("Rivaux");
+                    string trait = AiThinkSeconds > 5f ? Loc.T("lents") : AiThinkSeconds < 5f ? Loc.T("réactifs")
+                        : AiMaxColonShips > 2 ? Loc.F("{0} colons", AiMaxColonShips) : null;
+                    if (trait != null) rivals += ", " + trait;
+                }
                 return new[] { planets, resources, fleet, rivals };
             }
         }
-
-        static string Count(int n, string name) => n <= 0 ? "" : $"{n} {name}{(n > 1 ? "s" : "")}";
 
         static string Percent(float m) => (m > 1f ? "+" : "-") + System.Math.Round(System.Math.Abs(m - 1f) * 100) + " %";
     }

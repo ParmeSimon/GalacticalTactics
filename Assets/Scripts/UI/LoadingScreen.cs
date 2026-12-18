@@ -1,3 +1,4 @@
+using GalacticTactics.Core;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -155,7 +156,7 @@ namespace GalacticTactics.UI
             int p = Mathf.RoundToInt(shown * 100f);
             if (p == shownPercent) return;
             shownPercent = p;
-            percent.text = p + " %";
+            percent.text = Loc.F("{0} %", p);
         }
     }
 }

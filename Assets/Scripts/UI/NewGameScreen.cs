@@ -10,7 +10,8 @@ namespace GalacticTactics.UI
     /// <summary>
     /// Écran « Nouvelle partie » (format mobile paysage).
     /// À gauche : les 3 peuples jouables en grandes tuiles, puis la fiche du peuple choisi.
-    /// À droite : la difficulté (grille 2 × 2), sa description, et le bouton de lancement.
+    /// À droite : la difficulté (grille 2 × 2), sa description, et le bouton SUIVANT qui ouvre le choix de la taille
+    /// de la galaxie (durée indicative de chaque taille) avant le lancement.
     /// Toutes les zones tactiles font au moins 96 unités (≈ 44 pt), voir UIMetrics.
     /// </summary>
     public class NewGameScreen : MonoBehaviour
@@ -18,13 +19,15 @@ namespace GalacticTactics.UI
         static readonly Color StoneText = new(0.78f, 0.74f, 0.67f);
 
         GameApp app;
-        readonly GameSetup setup = new();
+        readonly GameSetup setup = new() { mapSize = MapSize.Moyenne };
 
         readonly List<(RaceDef race, Button button, Image frame, Text name)> raceItems = new();
         readonly List<(DifficultyDef def, Button button, Image frame, Text name)> diffItems = new();
+        readonly List<(MapSizeDef def, Button button, Image frame, Text name)> sizeItems = new();
         RectTransform detail;
         Text diffTagline;
         RectTransform diffEffects;
+        GameObject sizeModal;
 
         public static GameObject Create(RectTransform root, GameApp app)
         {
@@ -43,12 +46,22 @@ namespace GalacticTactics.UI
             var dim = UIKit.Overlay(root, new Color(0, 0, 0, 0.35f));
             dim.raycastTarget = false;
 
-            var header = Img(root, UISkin.Sprite("header_new_game"));
-            UIKit.Place(header.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(560, 64));
+            // L'image du titre est écrite en français : dans les autres langues, un texte la remplace.
+            if (Loc.Current == Language.Francais)
+            {
+                var header = Img(root, UISkin.Sprite("header_new_game"));
+                UIKit.Place(header.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(560, 64));
+            }
+            else
+            {
+                var header = UISkin.Text(root, Loc.T("NOUVELLE PARTIE"), 48, StoneText, UISkin.FontTitle, TextAnchor.MiddleCenter);
+                header.raycastTarget = false;
+                UIKit.Place(header.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(560, 64));
+            }
             var div = Img(root, UISkin.Sprite("divider"));
             UIKit.Place(div.rectTransform, new Vector2(0.5f, 1), new Vector2(0, -80), new Vector2(500, 24));
 
-            var back = UISkin.Button(root, "RETOUR", app.ShowHub, fontSize: UIMetrics.TextButton);
+            var back = UISkin.Button(root, Loc.T("RETOUR"), app.ShowHub, fontSize: UIMetrics.TextButton);
             UIKit.Place((RectTransform)back.transform, new Vector2(0, 1), new Vector2(76, -8), new Vector2(210, UIMetrics.MinTouch));
 
             // Bloc de 1400 × 676, centré en bas (l'écran le plus étroit fait 1440 de large).
@@ -174,7 +187,7 @@ namespace GalacticTactics.UI
             UIKit.Size(d, 18);
             var lore = UISkin.Text(texts, r.Lore, 26, UISkin.TextSteel, UISkin.FontBody, TextAnchor.UpperLeft);
             lore.lineSpacing = 1.05f;
-            UIKit.Size(UISkin.Text(texts, "TRAITS", 26, StoneText, UISkin.FontTitle), 34);
+            UIKit.Size(UISkin.Text(texts, Loc.T("TRAITS"), 26, StoneText, UISkin.FontTitle), 34);
             foreach (var trait in r.Traits) Bullet(texts, trait, 26, UISkin.TextSteel);
         }
 
@@ -211,7 +224,7 @@ namespace GalacticTactics.UI
             var v = UIKit.VLayout(panel, 10);
             v.padding = new RectOffset(32, 32, 30, 26);
 
-            SectionTitle(panel.transform, "DIFFICULTÉ");
+            SectionTitle(panel.transform, Loc.T("DIFFICULTÉ"));
 
             // Grille 2 × 2 : chaque case fait 205 × 100 (≈ 95 × 46 pt).
             var gridRt = UIKit.NewRect(panel.transform, "Grid");
@@ -248,7 +261,7 @@ namespace GalacticTactics.UI
             diffEffects = UIKit.NewRect(panel.transform, "Effects");
             UIKit.VLayout(diffEffects, 2);
 
-            var launch = UISkin.Button(col, "LANCER LA PARTIE", Launch, primary: true, fontSize: 38);
+            var launch = UISkin.Button(col, Loc.T("SUIVANT"), OpenMapSize, primary: true, fontSize: 38);
             var lrt = (RectTransform)launch.transform;
             lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(0.5f, 0);
             lrt.anchoredPosition = new Vector2(0, 4);
@@ -287,6 +300,66 @@ namespace GalacticTactics.UI
             if (RaceCatalog.Get(raceId).Playable) setup.playerRaceId = raceId;
             setup.difficulty = difficulty;
             Refresh();
+        }
+
+        // ------------------------------------------------------------ taille de la galaxie
+
+        /// <summary>Dernière étape : la taille de la galaxie, avec la durée indicative de la partie, puis le lancement.</summary>
+        void OpenMapSize()
+        {
+            if (sizeModal != null) return;
+            var overlay = UIKit.Overlay(transform, new Color(0, 0, 0, 0.7f));
+            sizeModal = overlay.gameObject;
+            var panel = UISkin.Panel(overlay.transform, "MapSizePanel");
+            UIKit.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1300, 640));
+            var v = UIKit.VLayout(panel, 14);
+            v.padding = new RectOffset(40, 40, 30, 30);
+
+            SectionTitle(panel.transform, Loc.T("TAILLE DE LA GALAXIE"));
+            var cards = UIKit.Row(panel.transform, 330, UIMetrics.TouchGap);
+            cards.GetComponent<LayoutElement>().flexibleHeight = 0;
+            sizeItems.Clear();
+            foreach (var def in MapSizeCatalog.All)
+            {
+                var d = def;
+                var (btn, frame) = FrameButton(cards, () => { setup.mapSize = d.Size; RefreshMapSize(); });
+                UIKit.Size(btn, -1, -1, 1);
+                var bv = UIKit.VLayout(btn, 8, 0, TextAnchor.MiddleCenter);
+                bv.padding = new RectOffset(16, 16, 24, 24);
+                var name = UISkin.Text(btn.transform, d.Name.ToUpperInvariant(), 34, UISkin.TextSteel, UISkin.FontTitle, TextAnchor.MiddleCenter);
+                UIKit.Size(name, 44);
+                UIKit.Size(Img(btn.transform, UISkin.Sprite("divider")), 16);
+                UIKit.Size(UISkin.Text(btn.transform, d.Duration, 40, UISkin.TextWarm, UISkin.FontBold, TextAnchor.MiddleCenter), 52);
+                int rivals = d.Empires - 1;
+                UIKit.Size(UISkin.Text(btn.transform, Loc.F(rivals > 1 ? "{0} rivaux\n{1} planètes" : "{0} rival\n{1} planètes", rivals, d.Stars), 26,
+                    UISkin.TextSteel, UISkin.FontBody, TextAnchor.MiddleCenter), 70);
+                sizeItems.Add((d, btn, frame, name));
+            }
+            UIKit.Size(UISkin.Text(panel.transform, Loc.T("Durée indicative d'une partie en vitesse x1."), UIMetrics.TextMin, UISkin.TextDim,
+                UISkin.FontBody, TextAnchor.MiddleCenter), 32);
+
+            var row = UIKit.Row(panel.transform, 108, UIMetrics.TouchGap);
+            row.GetComponent<LayoutElement>().flexibleHeight = 0;
+            row.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
+            UIKit.Size(UISkin.Button(row, Loc.T("RETOUR"), CloseMapSize, fontSize: UIMetrics.TextButton), -1, 260);
+            UIKit.Size(UISkin.Button(row, Loc.T("LANCER LA PARTIE"), Launch, primary: true, fontSize: 38), -1, 420);
+            RefreshMapSize();
+        }
+
+        void RefreshMapSize()
+        {
+            foreach (var (def, button, frame, name) in sizeItems)
+            {
+                bool sel = def.Size == setup.mapSize;
+                SetFrame(button, frame, sel);
+                name.color = sel ? UISkin.TextWarm : UISkin.TextSteel;
+            }
+        }
+
+        void CloseMapSize()
+        {
+            if (sizeModal != null) Destroy(sizeModal);
+            sizeModal = null;
         }
 
         void Launch()

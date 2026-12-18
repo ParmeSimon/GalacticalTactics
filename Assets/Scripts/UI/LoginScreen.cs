@@ -1,4 +1,5 @@
 using GalacticTactics.Auth;
+using GalacticTactics.Core;
 using GalacticTactics.View;
 using UnityEngine;
 using UnityEngine.UI;
@@ -40,13 +41,13 @@ namespace GalacticTactics.UI
             var v = UIKit.VLayout(frame, 14, 0, TextAnchor.MiddleCenter);
             v.padding = new RectOffset(80, 80, 40, 36);
 
-            UIKit.Size(UISkin.Text(frame.transform, "BIENVENUE, COMMANDANT", 38, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle, TextAnchor.MiddleCenter), 54);
+            UIKit.Size(UISkin.Text(frame.transform, Loc.T("BIENVENUE, COMMANDANT"), 38, new Color(0.78f, 0.74f, 0.67f), UISkin.FontTitle, TextAnchor.MiddleCenter), 54);
             var d = UIKit.NewRect(frame.transform, "Divider").gameObject.AddComponent<Image>();
             d.sprite = UISkin.Sprite("divider");
             d.preserveAspect = true;
             d.raycastTarget = false;
             UIKit.Size(d, 22);
-            UIKit.Size(UISkin.Text(frame.transform, "Connectez-vous avec votre compte Apple\npour prendre le commandement de votre empire.",
+            UIKit.Size(UISkin.Text(frame.transform, Loc.T("Connectez-vous avec votre compte Apple\npour prendre le commandement de votre empire."),
                 28, UISkin.TextSteel, UISkin.FontBody, TextAnchor.MiddleCenter), 92);
             UIKit.Spacer(frame.transform, 4);
             Text error = null;
@@ -90,7 +91,7 @@ namespace GalacticTactics.UI
             // Hors iPhone : discrète mention en bas de l'écran.
             if (!auth.IsAppleAvailable)
             {
-                var dev = UISkin.Text(screen, "Mode développement : connexion simulée", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerLeft);
+                var dev = UISkin.Text(screen, Loc.T("Mode développement : connexion simulée"), UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerLeft);
                 UIKit.Place(dev.rectTransform, new Vector2(0, 0), new Vector2(30, 20), new Vector2(600, 34));
             }
 
@@ -154,8 +155,9 @@ namespace GalacticTactics.UI
                 le.preferredHeight = 40;
             }
 
-            var font = Resources.Load<Font>("Fonts/SF-Pro-Text-Medium") ?? UISkin.FontBody;
-            var label = UISkin.Text(row, "Se connecter avec Apple", 34, Color.black, font, TextAnchor.MiddleCenter);
+            // SF Pro n'a pas de caractères coréens.
+            var font = Loc.Current == Language.Korean ? UISkin.FontBody : Resources.Load<Font>("Fonts/SF-Pro-Text-Medium") ?? UISkin.FontBody;
+            var label = UISkin.Text(row, Loc.T("Se connecter avec Apple"), 34, Color.black, font, TextAnchor.MiddleCenter);
             label.raycastTarget = false;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             var lle = label.gameObject.AddComponent<LayoutElement>();

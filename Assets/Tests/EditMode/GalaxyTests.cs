@@ -5,8 +5,8 @@ using NUnit.Framework;
 namespace GalacticTactics.Tests
 {
     /// <summary>
-    /// Galaxie verrouillée : une seule taille, et toutes les races en jeu à chaque partie
-    /// (le joueur contre les six autres), avec des départs équitables et bien séparés.
+    /// Galaxie : sur une grande carte, toutes les races en jeu (le joueur contre les six autres) ; les plus petites
+    /// cartes gardent moins de rivaux. Départs équitables et bien séparés.
     /// </summary>
     public class GalaxyTests
     {
@@ -32,12 +32,18 @@ namespace GalacticTactics.Tests
         }
 
         [Test]
-        public void TouteLaGalaxieALaMemeTaille([ValueSource(nameof(Seeds))] int seed)
+        public void TailleDeCarte_DimensionsPlanetesEtRivaux([Values] MapSize size)
         {
-            var s = TestGame.New(seed: seed);
-            Assert.AreEqual(GameConfig.GalaxyDimensions.x, s.width);
-            Assert.AreEqual(GameConfig.GalaxyDimensions.y, s.height);
-            Assert.AreEqual(GameConfig.StarCount, s.stars.Count);
+            var def = MapSizeCatalog.Get(size);
+            var s = GalaxyGenerator.Create(new GameSetup { playerRaceId = "kraal", mapSize = size, seed = 42 });
+            Assert.AreEqual(size, s.mapSize);
+            Assert.AreEqual(def.Dimensions.x, s.width);
+            Assert.AreEqual(def.Dimensions.y, s.height);
+            Assert.AreEqual(def.Stars, s.stars.Count);
+            Assert.AreEqual(def.Empires, s.empires.Count);
+            Assert.AreEqual("kraal", s.Player.raceId);
+            Assert.AreEqual(s.empires.Count, s.empires.Select(e => e.raceId).Distinct().Count(), "une race par empire");
+            Assert.AreEqual(s.empires.Count, s.empires.Select(e => e.capitalStarId).Distinct().Count(), "une capitale par empire");
         }
 
         [Test]

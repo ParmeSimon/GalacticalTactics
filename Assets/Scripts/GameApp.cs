@@ -34,8 +34,13 @@ namespace GalacticTactics
         [System.NonSerialized] GameState state;
         [System.NonSerialized] Visibility visibility;
 
-        /// <summary>Vitesse de la simulation : 0 = pause, 1, 2 ou 4.</summary>
+        /// <summary>Vitesse de la simulation choisie par le joueur : 0 = pause, 1, 2 ou 4.</summary>
         public float Speed { get; set; } = 1f;
+
+        /// <summary>Secondes de jeu par seconde réelle en vitesse x1 (x1 vaut l'ancienne vitesse x2).</summary>
+        const float TimeScale = 2f;
+        /// <summary>Plus grand pas de simulation : au-delà, une image est découpée en plusieurs pas.</summary>
+        const float MaxStep = 0.4f;
 
         readonly System.Collections.Generic.List<string> pendingEvents = new();
         float radarTimer;
@@ -66,6 +71,9 @@ namespace GalacticTactics
             Screen.autorotateToLandscapeRight = true;
             Screen.orientation = ScreenOrientation.AutoRotation;
             GameSettings.ApplyVolume();
+            Localization.Load();
+            Loc.SetLanguage(GameSettings.Language);
+            Loc.Changed += OnLanguageChanged;
 
             SetupCamera();
             background = new GameObject("Background").AddComponent<BackgroundView>();
@@ -123,6 +131,18 @@ namespace GalacticTactics
 
         // ---------------- Écrans du hub ----------------
 
+        /// <summary>
+        /// Langue changée (seulement possible dans les paramètres, ouverts depuis l'accueil ou le menu de la partie) :
+        /// l'écran est reconstruit dans la nouvelle langue et les paramètres restent ouverts.
+        /// </summary>
+        void OnLanguageChanged()
+        {
+            if (hud != null) { hud = hud.Rebuild(); return; }
+            if (state != null || Loading) return;
+            ShowHub();
+            SettingsScreen.Open((RectTransform)currentScreen.transform);
+        }
+
         void SwitchScreen(GameObject screen)
         {
             if (currentScreen != null) Destroy(currentScreen);
@@ -168,9 +188,9 @@ namespace GalacticTactics
 
             if (Loading) return; // le temps de la partie ne démarre qu'une fois l'écran de chargement terminé
 
-            // Simulation en temps réel (pas plus de 0,1 s par image pour éviter les sauts).
-            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f) * Speed;
-            GameRules.Tick(state, dt, pendingEvents);
+            // Simulation en temps réel (pas plus de 0,1 s réelle par image pour éviter les sauts), par pas de MaxStep au plus.
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f) * Speed * TimeScale;
+            for (; dt > 0f; dt -= MaxStep) GameRules.Tick(state, Mathf.Min(dt, MaxStep), pendingEvents);
 
             // Radar : recalculé 5 fois par seconde.
             radarTimer -= Time.unscaledDeltaTime;
@@ -205,8 +225,8 @@ namespace GalacticTactics
         /// <summary>Nouvelle partie : la galaxie se calcule sur un autre fil, l'écran de chargement reste fluide.</summary>
         IEnumerator CreateGame(GameSetup setup)
         {
-            loadingScreen = LoadingScreen.Create(uiRoot, "CRÉATION DE LA GALAXIE");
-            loadingScreen.Report(0.06f, "Formation des étoiles");
+            loadingScreen = LoadingScreen.Create(uiRoot, Loc.T("CRÉATION DE LA GALAXIE"));
+            loadingScreen.Report(0.06f, Loc.T("Formation des étoiles"));
             yield return null;
             yield return null; // l'écran est affiché avant tout travail
 
@@ -216,7 +236,7 @@ namespace GalacticTactics
             {
                 int n = Volatile.Read(ref ready);
                 // On vise la fin de l'empire en cours : la barre avance sans à-coups entre deux étapes.
-                if (n > 0) loadingScreen.Report(0.06f + 0.74f * Mathf.Min(1f, (n + 0.8f) / total), $"Installation des empires  {Mathf.Min(n + 1, total)} / {total}");
+                if (n > 0) loadingScreen.Report(0.06f + 0.74f * Mathf.Min(1f, (n + 0.8f) / total), Loc.F("Installation des empires  {0} / {1}", Mathf.Min(n + 1, total), total));
                 yield return null;
             }
             if (task.IsFaulted)
@@ -230,22 +250,22 @@ namespace GalacticTactics
             yield return OpenGame(s);
             hud.ShowEvents(new System.Collections.Generic.List<string>
             {
-                $"Bienvenue, Commandant. Votre capitale est {s.Star(s.Player.capitalStarId).name}.",
-                "Un vaisseau colon attend vos ordres en orbite.",
+                Loc.F("Bienvenue, Commandant. Votre capitale est {0}.", s.Star(s.Player.capitalStarId).name),
+                Loc.T("Un vaisseau colon attend vos ordres en orbite."),
             });
         }
 
         /// <summary>Fin du chargement : la carte se construit derrière l'écran, puis il s'efface et la partie démarre.</summary>
         IEnumerator OpenGame(GameState s)
         {
-            loadingScreen.Report(0.88f, "Préparation de la flotte");
+            loadingScreen.Report(0.88f, Loc.T("Préparation de la flotte"));
             yield return ShipModels.Preload(ShipModels.MarkerShip);
             yield return ShipModels.Preload(ShipModels.MarkerFighter);
-            loadingScreen.Report(0.95f, "Ouverture de la carte");
+            loadingScreen.Report(0.95f, Loc.T("Ouverture de la carte"));
             yield return null;
             EnterGame(s);
             for (int i = 0; i < 3; i++) yield return null; // premières images de la carte, plus lentes : cachées
-            loadingScreen.Report(1f, "Prêt");
+            loadingScreen.Report(1f, Loc.T("Prêt"));
             while (!loadingScreen.Full) yield return null;
             loadingScreen.Close();
             loadingScreen = null;
@@ -260,8 +280,8 @@ namespace GalacticTactics
 
         IEnumerator ReadGame(string path)
         {
-            loadingScreen = LoadingScreen.Create(uiRoot, "CHARGEMENT DE LA PARTIE");
-            loadingScreen.Report(0.4f, "Lecture de la sauvegarde");
+            loadingScreen = LoadingScreen.Create(uiRoot, Loc.T("CHARGEMENT DE LA PARTIE"));
+            loadingScreen.Report(0.4f, Loc.T("Lecture de la sauvegarde"));
             yield return null;
             yield return null;
             GameState s;

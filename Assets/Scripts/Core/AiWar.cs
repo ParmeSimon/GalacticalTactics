@@ -155,7 +155,7 @@ namespace GalacticTactics.Core
 
         static StarData ChooseTarget(GameState s, EmpireData e, AiDoctrine doc, FleetData f, List<StarData> colonies, double space, double ground)
         {
-            bool truce = s.gameTime < DifficultyCatalog.Get(s.difficulty).AiPeaceMinutes * 60;
+            bool truce = s.gameTime < DifficultyCatalog.Get(s.difficulty).AiPeaceMinutes * MapSizeCatalog.Get(s.mapSize).TruceFactor * 60;
             StarData best = null;
             double bestScore = double.MinValue;
             foreach (var st in s.stars)
@@ -291,13 +291,13 @@ namespace GalacticTactics.Core
                 // Repoussés : la garnison et les stations ont leurs pertes aussi.
                 GameRules.SetGround(st, Survivors(defender, GameRules.GroundUnits(st), lb, rng));
                 RazeStations(st, (int)Math.Round(GameRules.Stations(st) * lb));
-                if (known) events?.Add($"{st.name} : les {defender.name} ont repoussé les {attacker.name}.");
+                if (known) events?.Add(Loc.F("{0} : les {1} ont repoussé les {2}.", st.name, Loc.T(defender.name), Loc.T(attacker.name)));
                 return;
             }
             RazeStations(st, GameRules.Stations(st));
             GameRules.Conquer(s, st, attacker.id, landed);
-            if (known) events?.Add($"Les {attacker.name} ont pris {st.name} aux {defender.name}.");
-            if (!GameRules.Colonies(s, defender.id).Any()) events?.Add($"Les {defender.name} ont perdu leur dernière planète.");
+            if (known) events?.Add(Loc.F("Les {0} ont pris {1} aux {2}.", Loc.T(attacker.name), st.name, Loc.T(defender.name)));
+            if (!GameRules.Colonies(s, defender.id).Any()) events?.Add(Loc.F("Les {0} ont perdu leur dernière planète.", Loc.T(defender.name)));
         }
 
         static void RazeStations(StarData st, int count)

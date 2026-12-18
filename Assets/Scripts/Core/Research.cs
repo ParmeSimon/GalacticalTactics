@@ -12,8 +12,9 @@ namespace GalacticTactics.Core
     public class TechDef
     {
         public string Id;
-        public string Name;
-        public string Description;
+        string name, description;
+        public string Name { get => Loc.T(name); set => name = value; }
+        public string Description { get => Loc.T(description); set => description = value; }
         public TechCategory Category;
         /// <summary>Niveau technique minimal : nombre de centres de recherche du domaine nécessaires (0 = connue au départ).</summary>
         public int Level;
@@ -261,7 +262,9 @@ namespace GalacticTactics.Core
 
         public static bool Knows(EmpireData e, string id) => e != null && e.techs.Contains(id);
 
-        public static string CategoryName(TechCategory c) => c switch
+        public static string CategoryName(TechCategory c) => Loc.T(CategoryKey(c));
+
+        static string CategoryKey(TechCategory c) => c switch
         {
             TechCategory.Urbain => "Urbain",
             TechCategory.Spatial => "Spatial",
@@ -313,14 +316,14 @@ namespace GalacticTactics.Core
 
         public static bool CanResearch(GameState s, EmpireData e, TechDef t, out string reason)
         {
-            if (Knows(e, t.Id)) { reason = "Déjà connue"; return false; }
-            if (e.researching == t.Id) { reason = "En cours"; return false; }
+            if (Knows(e, t.Id)) { reason = Loc.T("Déjà connue"); return false; }
+            if (e.researching == t.Id) { reason = Loc.T("En cours"); return false; }
             var missing = t.Requires.Where(r => !Knows(e, r)).Select(r => Get(r).Name).ToList();
-            if (missing.Count > 0) { reason = "Nécessite : " + string.Join(", ", missing); return false; }
+            if (missing.Count > 0) { reason = Loc.F("Nécessite : {0}", string.Join(", ", missing)); return false; }
             int level = Level(s, e, t.Category);
-            if (level < t.Level) { reason = $"Niveau {CategoryName(t.Category).ToLowerInvariant()} : {level}/{t.Level}"; return false; }
-            if (!string.IsNullOrEmpty(e.researching)) { reason = "Une recherche est déjà en cours"; return false; }
-            if (e.money <= 0) { reason = "Fonds insuffisants"; return false; }
+            if (level < t.Level) { reason = Loc.F("Niveau " + CategoryKey(t.Category).ToLowerInvariant() + " : {0}/{1}", level, t.Level); return false; }
+            if (!string.IsNullOrEmpty(e.researching)) { reason = Loc.T("Une recherche est déjà en cours"); return false; }
+            if (e.money <= 0) { reason = Loc.T("Fonds insuffisants"); return false; }
             reason = null;
             return true;
         }
@@ -426,7 +429,7 @@ namespace GalacticTactics.Core
                 e.researching = null;
                 e.researchProgress = 0;
                 if (t.RadarLevel > e.radarLevel) e.radarLevel = t.RadarLevel;
-                if (e.isPlayer) events.Add($"Recherche terminée : {t.Name}. {t.Description}");
+                if (e.isPlayer) events.Add(Loc.F("Recherche terminée : {0}. {1}", t.Name, t.Description));
             }
             SyncBonuses(s);
         }

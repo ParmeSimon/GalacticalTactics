@@ -65,12 +65,12 @@ namespace GalacticTactics.UI
             {
                 cargoText = UISkin.Text(head, "", 26, UIKit.Gold, UISkin.FontBold, TextAnchor.MiddleRight);
                 UIKit.Size(cargoText, -1, 330);
-                embarkButton = UISkin.Button(head, "EMBARQUER", () => { GameRules.Embark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
+                embarkButton = UISkin.Button(head, Loc.T("EMBARQUER"), () => { GameRules.Embark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
                 UIKit.Size(embarkButton, -1, 230);
-                disembarkButton = UISkin.Button(head, "DÉBARQUER", () => { GameRules.Disembark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
+                disembarkButton = UISkin.Button(head, Loc.T("DÉBARQUER"), () => { GameRules.Disembark(s, fleet); RefreshCargo(); }, fontSize: 26, wings: false);
                 UIKit.Size(disembarkButton, -1, 230);
             }
-            UIKit.Size(UISkin.Button(head, "FERMER", () => onClose?.Invoke(), fontSize: 26, wings: false), -1, 170);
+            UIKit.Size(UISkin.Button(head, Loc.T("FERMER"), () => onClose?.Invoke(), fontSize: 26, wings: false), -1, 170);
 
             // Cartes des types de vaisseaux (défilement vertical si la flotte est très variée).
             var area = UIKit.Stretch(UIKit.NewRect(inner, "Area"), 0, 0, 0, UIMetrics.MinTouch + 12);
@@ -102,7 +102,7 @@ namespace GalacticTactics.UI
         {
             if (cargoText == null) return;
             int cap = Equipment.Capacity(s.Empire(fleet.ownerId), fleet);
-            cargoText.text = $"BLINDÉS À BORD  {fleet.CargoCount} / {cap}";
+            cargoText.text = Loc.F("BLINDÉS À BORD  {0} / {1}", fleet.CargoCount, cap);
             var home = GameRules.HomeOrbit(s, fleet);
             embarkButton.interactable = home != null && home.armored > 0 && GameRules.FreeCargo(s, fleet) > 0;
             disembarkButton.interactable = home != null && fleet.CargoCount > 0;
@@ -115,7 +115,7 @@ namespace GalacticTactics.UI
         string Stats(UnitType t)
         {
             var e = s.Empire(fleet.ownerId);
-            return $"Att. {Equipment.Attack(e, t)} • Coque {Equipment.Hull(e, t)} • Vit. {Equipment.SpeedClass(e, t)}";
+            return Loc.F("Att. {0} • Coque {1} • Vit. {2}", Equipment.Attack(e, t), Equipment.Hull(e, t), Equipment.SpeedClass(e, t));
         }
 
         void Rebuild()
@@ -124,7 +124,7 @@ namespace GalacticTactics.UI
             ClearStage();
             UIKit.Clear(grid);
 
-            title.text = fleet.CargoCount > 0 ? $"FLOTTE  •  {GameRules.GroundComposition(fleet.cargo)} à bord" : "FLOTTE";
+            title.text = fleet.CargoCount > 0 ? Loc.F("FLOTTE  •  {0} à bord", GameRules.GroundComposition(fleet.cargo)) : Loc.T("FLOTTE");
             RefreshCargo();
 
             stage = new GameObject("FleetPreviewStage");

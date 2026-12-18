@@ -1,3 +1,4 @@
+using GalacticTactics.Core;
 using UnityEngine;
 
 namespace GalacticTactics
@@ -5,12 +6,32 @@ namespace GalacticTactics
     /// <summary>Préférences du joueur, gardées sur l'appareil (PlayerPrefs), communes à toutes les parties.</summary>
     public static class GameSettings
     {
+        const string LanguageKey = "settings.language";
         const string SimulateKey = "settings.simulateBattles"; // combats spatiaux (nom d'origine, gardé pour les réglages déjà faits)
         const string SimulateGroundKey = "settings.simulateGroundBattles";
         const string MasterKey = "settings.volume.master";
         const string MusicKey = "settings.volume.music";
         const string EffectsKey = "settings.volume.effects";
         const string MutedKey = "settings.muted";
+
+        /// <summary>Langue du jeu ; par défaut celle de l'appareil (français, coréen, sinon anglais). La changer traduit tout aussitôt.</summary>
+        public static Language Language
+        {
+            get => (Language)PlayerPrefs.GetInt(LanguageKey, (int)DeviceLanguage());
+            set
+            {
+                PlayerPrefs.SetInt(LanguageKey, (int)value);
+                PlayerPrefs.Save();
+                Loc.SetLanguage(value);
+            }
+        }
+
+        static Language DeviceLanguage() => Application.systemLanguage switch
+        {
+            SystemLanguage.French => Language.Francais,
+            SystemLanguage.Korean => Language.Korean,
+            _ => Language.English,
+        };
 
         /// <summary>Combats spatiaux. Oui : une rencontre se règle d'elle-même et seul le bilan s'affiche. Non : le joueur commande la bataille.</summary>
         public static bool SimulateSpaceBattles

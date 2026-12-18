@@ -34,8 +34,8 @@ namespace GalacticTactics.Core
 
         // ---------------- Choix de la réplique ----------------
 
-        public static string LeaderName(string raceId) => Of(raceId).Name;
-        public static string LeaderTitle(string raceId) => Of(raceId).Title;
+        public static string LeaderName(string raceId) => Loc.T(Of(raceId).Name);
+        public static string LeaderTitle(string raceId) => Loc.T(Of(raceId).Title);
 
         /// <summary>Réplique du dirigeant. Toujours la même tant que la situation ne change pas.</summary>
         public static string Line(GameState s, EmpireData e, DiploEvent ev)
@@ -43,11 +43,11 @@ namespace GalacticTactics.Core
             var voice = Of(e.raceId);
             var mood = MoodOf(s, e);
             bool betrayed = mood == Mood.Trahi && ev == DiploEvent.Refuse; // il dit pourquoi il refuse
-            if (mood != Mood.Vaincu && !betrayed && voice.Reactions.TryGetValue(ev, out var reaction)) return reaction;
+            if (mood != Mood.Vaincu && !betrayed && voice.Reactions.TryGetValue(ev, out var reaction)) return Loc.T(reaction);
             var lines = voice.Greetings[mood];
             int i = Variant(s.seed, e.id, (int)mood, lines.Length);
             if (betrayed) i = (i + 1) % lines.Length; // insister donne l'autre réplique
-            return lines[i];
+            return Loc.T(lines[i]);
         }
 
         static Mood MoodOf(GameState s, EmpireData e)

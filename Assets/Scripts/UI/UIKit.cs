@@ -1,4 +1,5 @@
 using System;
+using GalacticTactics.Core;
 using GalacticTactics.View;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -41,7 +42,10 @@ namespace GalacticTactics.UI
         public static readonly Color Bad = new(1f, 0.45f, 0.4f);
 
         static Font font;
-        public static Font Font => font ??= Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        /// <summary>Police par défaut (celle d'Unity) ; en coréen, celle qui a les caractères coréens.</summary>
+        public static Font Font => Loc.Current == Language.Korean && UISkin.FontKorean != null
+            ? UISkin.FontKorean
+            : font ??= Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
 
         public static string Hex(Color c) => ColorUtility.ToHtmlStringRGB(c);
 
@@ -51,7 +55,7 @@ namespace GalacticTactics.UI
             get
             {
                 var build = Resources.Load<TextAsset>("build_number");
-                return $"VERSION {Application.version}" + (build != null ? $" ({build.text.Trim()})" : "");
+                return Loc.F("VERSION {0}", Application.version) + (build != null ? $" ({build.text.Trim()})" : "");
             }
         }
 

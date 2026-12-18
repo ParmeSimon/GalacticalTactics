@@ -25,8 +25,9 @@ namespace GalacticTactics.Core
     public class BuildingDef
     {
         public BuildingType Type;
-        public string Name;
-        public string Description;
+        string name, description;
+        public string Name { get => Loc.T(name); set => name = value; }
+        public string Description { get => Loc.T(description); set => description = value; }
         public long Cost;
         /// <summary>Commerce : revenu en % des impôts perçus sur la planète (les bâtiments s'additionnent).</summary>
         public float IncomePercent;
@@ -59,7 +60,8 @@ namespace GalacticTactics.Core
 
     public class RadarDef
     {
-        public string Name;
+        string name;
+        public string Name { get => Loc.T(name); set => name = value; }
         public float Range;        // rayon en unités de carte, identique pour toutes les planètes de l'empire
         public long Cost;
         public float UpgradeSeconds;
@@ -68,8 +70,20 @@ namespace GalacticTactics.Core
     public class UnitDef
     {
         public UnitType Type;
-        public string Name;
-        public string Description;
+        string name, description;
+        public string Name { get => Loc.T(name); set => name = value; }
+        public string Description { get => Loc.T(description); set => description = value; }
+        /// <summary>Nom français d'origine (clé de traduction), pour les textes construits à partir du nom.</summary>
+        public string FrenchName => name;
+        /// <summary>Nom en minuscules, traduit : « corvette lourde ».</summary>
+        public string LowerName => Loc.T(name.ToLowerInvariant());
+        /// <summary>Nom au pluriel en minuscules, traduit : « corvettes lourdes », « vaisseaux amiraux ».</summary>
+        public string PluralName => Loc.T(Type switch
+        {
+            UnitType.VaisseauAmiral => "vaisseaux amiraux",
+            UnitType.VaisseauColon => "vaisseaux colons",
+            _ => name.ToLowerInvariant().Replace(" ", "s ") + "s",
+        });
         public long Cost;
         public BuildingType RequiredBuilding;
         public bool IsShip;
@@ -447,22 +461,14 @@ namespace GalacticTactics.Core
             Attack = attack, Hull = hull, MissileSlots = slots.m, ShieldSlots = slots.s, ModuleSlots = slots.mod, Carry = carry,
         };
 
-        // ---- La galaxie : une seule taille, toutes les races à chaque partie ----
-        /// <summary>Dimensions de la carte (unités de carte).</summary>
-        public static readonly Vector2 GalaxyDimensions = new(272, 152);
-        /// <summary>Nombre de planètes : environ 18 par race.</summary>
-        public const int StarCount = 130;
-        /// <summary>Empires en jeu : le joueur et toutes les autres races.</summary>
-        public static int EmpireCount => RaceCatalog.All.Count;
-
-        public static string StarClassName(StarClass c) => c switch
+        public static string StarClassName(StarClass c) => Loc.T(c switch
         {
             StarClass.Jaune => "jaune",
             StarClass.Orange => "orange",
             StarClass.Rouge => "naine rouge",
             StarClass.Blanche => "blanche",
             _ => "géante bleue",
-        };
+        });
 
         static readonly NumberFormatInfo MoneyFormat = new() { NumberGroupSeparator = " ", NumberDecimalDigits = 0, NumberDecimalSeparator = "," };
 

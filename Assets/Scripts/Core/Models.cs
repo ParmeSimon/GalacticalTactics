@@ -145,6 +145,7 @@ namespace GalacticTactics.Core
         public int seed;
         public double gameTime; // secondes de jeu écoulées
         public Difficulty difficulty = Difficulty.Moyen;
+        public MapSize mapSize = MapSize.Grande;
         public float width, height;
         public int playerEmpireId;
         public int nextFleetId = 1;
@@ -165,7 +166,9 @@ namespace GalacticTactics.Core
     {
         public string playerRaceId = "solarien";
         public Difficulty difficulty = Difficulty.Moyen;
-        public int starCount = GameConfig.StarCount;
+        public MapSize mapSize = MapSize.Grande;
+        /// <summary>Nombre de planètes imposé (tests) ; 0 = celui de la taille de carte.</summary>
+        public int starCount;
         public int seed = Environment.TickCount;
     }
 }

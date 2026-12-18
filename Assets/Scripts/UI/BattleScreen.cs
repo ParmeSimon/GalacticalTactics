@@ -43,7 +43,7 @@ namespace GalacticTactics.UI
 
             ourCount = Plate(root, 0, UIKit.Good);
             enemyCount = Plate(root, 1, UIKit.Bad);
-            enemyName = enemy.name.ToUpperInvariant();
+            enemyName = Loc.T(enemy.name).ToUpperInvariant();
 
             var bottom = UIKit.NewRect(root, "Bottom");
             bottom.anchorMin = Vector2.zero;
@@ -52,7 +52,7 @@ namespace GalacticTactics.UI
             bottom.offsetMin = new Vector2(16, 12);
             bottom.offsetMax = new Vector2(-16, 12 + UIMetrics.MinTouch);
             UIKit.HLayout(bottom, UIMetrics.TouchGap);
-            allButton = UISkin.Button(bottom, "TOUS", SelectAll, fontSize: 28, wings: false);
+            allButton = UISkin.Button(bottom, Loc.T("TOUS"), SelectAll, fontSize: 28, wings: false);
             UIKit.Size(allButton, -1, 170);
             UIKit.Spacer(bottom, -1, 1);
             // En haut, entre les deux compteurs : en bas, le texte passerait sur nos vaisseaux.
@@ -67,7 +67,7 @@ namespace GalacticTactics.UI
                 UIKit.SetLabel(speedButton, $"x{speed:0}");
             }, fontSize: 30, wings: false);
             UIKit.Size(speedButton, -1, 120);
-            finishButton = UISkin.Button(bottom, "SIMULER LA FIN", () => battle.Finish(), fontSize: 26, wings: false);
+            finishButton = UISkin.Button(bottom, Loc.T("SIMULER LA FIN"), () => battle.Finish(), fontSize: 26, wings: false);
             UIKit.Size(finishButton, -1, 270);
 
             // Un seul gros vaisseau : choisi d'office.
@@ -104,15 +104,15 @@ namespace GalacticTactics.UI
             selected.RemoveWhere(x => !x.Alive);
             view.ShowOrders(selected);
 
-            ourCount.text = $"VOTRE FLOTTE  {battle.Count(0)}";
+            ourCount.text = Loc.F("VOTRE FLOTTE  {0}", battle.Count(0));
             enemyCount.text = $"{enemyName}  {battle.Count(1)}";
             bool over = battle.Over;
             bool canOrder = !over && battle.ships.Any(Battle.CanOrder);
             allButton.interactable = canOrder;
             finishButton.interactable = !over;
-            hint.text = over ? "" : !canOrder ? "Vos chasseurs se battent tout seuls."
+            hint.text = over ? "" : Loc.T(!canOrder ? "Vos chasseurs se battent tout seuls."
                 : selected.Count == 0 ? "Touchez un de vos gros vaisseaux pour le diriger."
-                : "Touchez l'espace pour déplacer, un ennemi pour attaquer.";
+                : "Touchez l'espace pour déplacer, un ennemi pour attaquer.");
 
             if (!over || done) return;
             endDelay -= dt; // le temps de voir la dernière explosion
@@ -159,13 +159,13 @@ namespace GalacticTactics.UI
     {
         public static GameObject Result(Transform parent, BattleReport r, string enemyName, Action onClose)
         {
-            string title = r.won ? "VICTOIRE" : r.draw ? "MATCH NUL" : "DÉFAITE";
+            string title = Loc.T(r.won ? "VICTOIRE" : r.draw ? "MATCH NUL" : "DÉFAITE");
             var panel = Window(parent, title, r.won ? UIKit.Good : r.draw ? UIKit.Gold : UIKit.Bad, 0.6f,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1180, 620), out var overlay);
             var cols = UIKit.Row(panel, 370, 40);
-            Losses(cols, "VOTRE FLOTTE", UIKit.Good, r.ours);
-            Losses(cols, enemyName.ToUpperInvariant(), UIKit.Bad, r.theirs);
-            UIKit.Size(UISkin.Button(panel, "CONTINUER", onClose, primary: true, fontSize: 32, wings: false), UIMetrics.MinTouch);
+            Losses(cols, Loc.T("VOTRE FLOTTE"), UIKit.Good, r.ours);
+            Losses(cols, Loc.T(enemyName).ToUpperInvariant(), UIKit.Bad, r.theirs);
+            UIKit.Size(UISkin.Button(panel, Loc.T("CONTINUER"), onClose, primary: true, fontSize: 32, wings: false), UIMetrics.MinTouch);
             return overlay;
         }
 
@@ -200,8 +200,9 @@ namespace GalacticTactics.UI
 
         static void LossLine(RectTransform c, int count, int lost, string name, bool feminine = false)
         {
-            string e = feminine ? "e" : "";
-            string loss = lost == 0 ? "aucune perte" : lost == count && count > 1 ? (feminine ? "toutes perdues" : "tous perdus") : $"{lost} perdu{e}{(lost > 1 ? "s" : "")}";
+            string loss = lost == 0 ? Loc.T("aucune perte")
+                : lost == count && count > 1 ? Loc.T(feminine ? "toutes perdues" : "tous perdus")
+                : Loc.F(feminine ? (lost > 1 ? "{0} perdues" : "{0} perdue") : (lost > 1 ? "{0} perdus" : "{0} perdu"), lost);
             UIKit.Size(UISkin.Text(c, $"{count} × {name}  <color=#{UIKit.Hex(lost > 0 ? UIKit.Bad : UIKit.Good)}>{loss}</color>",
                 UIMetrics.TextMin, UISkin.TextSteel, UISkin.FontBody), 34);
         }

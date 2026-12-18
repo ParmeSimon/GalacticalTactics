@@ -57,33 +57,33 @@ namespace GalacticTactics.Core
             if (s.Star(f.targetStarId) is { } dest)
             {
                 state = FleetState.Route;
-                status = "En route vers " + dest.name;
+                status = Loc.F("En route vers {0}", dest.name);
                 seconds = GameRules.TravelSeconds(f, dest);
             }
             else if (GameRules.JoinTarget(s, f) is { } joined)
             {
                 state = FleetState.Jonction;
-                status = "Rejoint " + GameRules.FleetName(joined);
+                status = Loc.F("Rejoint {0}", GameRules.FleetName(joined));
                 if (!joined.IsMoving) seconds = GameRules.TravelSeconds(f, joined.Position);
             }
             else if (f.moveToPoint)
             {
                 state = FleetState.Route;
-                status = "En route";
+                status = Loc.T("En route");
                 seconds = GameRules.TravelSeconds(f, new Vector2(f.tx, f.ty));
             }
             else if (s.Star(f.starId) is { } at)
             {
                 state = FleetState.Orbite;
-                status = "En orbite de " + at.name;
+                status = Loc.F("En orbite de {0}", at.name);
             }
             else
             {
                 state = FleetState.Arret;
-                status = "À l'arrêt dans l'espace";
+                status = Loc.T("À l'arrêt dans l'espace");
             }
 
-            return new FleetSummary(f.Count == 1 ? GameRules.FleetName(f) : "Flotte", ships, fighters,
+            return new FleetSummary(f.Count == 1 ? GameRules.FleetName(f) : Loc.T("Flotte"), ships, fighters,
                 f.CargoCount, Equipment.Capacity(s.Empire(f.ownerId), f), state, status, seconds);
         }
     }

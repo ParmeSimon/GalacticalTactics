@@ -20,7 +20,8 @@ namespace GalacticTactics.Core
     public class AiDoctrine
     {
         public string RaceId;
-        public string Style;                    // résumé du caractère
+        string style;
+        public string Style { get => Loc.T(style); set => style = value; } // résumé du caractère, affiché en diplomatie
 
         // ---- Économie et expansion ----
         public int ColonShips;                  // vaisseaux colons en plus (ou en moins) de ceux de la difficulté

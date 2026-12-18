@@ -78,7 +78,7 @@ namespace GalacticTactics.Core
             if (col.queue.Exists(q => q.isBuilding && GameConfig.Buildings[q.building].Infrastructure)) return;
             foreach (var need in Population.Needs(col))
             {
-                if (need.Met || need.Name == "Main-d'œuvre") continue; // les emplois se remplissent avec la population
+                if (need.Met || need.Name == Loc.T("Main-d'œuvre")) continue; // les emplois se remplissent avec la population
                 var fix = need.Fix;
                 if (fix == BuildingType.CentraleSolaire && e.money > 110000 && Research.IsUnlocked(e, BuildingType.CentraleNucleaire))
                     fix = BuildingType.CentraleNucleaire;

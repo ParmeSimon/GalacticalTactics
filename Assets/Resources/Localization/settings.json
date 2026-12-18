@@ -1,0 +1,19 @@
+{
+  "entries": [
+    { "fr": "PARAMÈTRES", "en": "SETTINGS", "ko": "설정" },
+    { "fr": "Langue", "en": "Language", "ko": "언어" },
+    { "fr": "JEU", "en": "GAME", "ko": "게임" },
+    { "fr": "Simuler les combats", "en": "Simulate battles", "ko": "전투 자동 진행" },
+    { "fr": "Spatiaux", "en": "Space", "ko": "우주" },
+    { "fr": "Terrestres", "en": "Ground", "ko": "지상" },
+    { "fr": "Oui : le combat se règle de lui-même, seul le bilan s'affiche.\nNon : vous commandez vos vaisseaux, ou vos blindés au sol.", "en": "Yes: the battle resolves itself, only the outcome is shown.\nNo: you command your ships, or your armour on the ground.", "ko": "예: 전투가 자동으로 진행되고 결과만 표시됩니다.\n아니요: 함선이나 지상의 기갑 부대를 직접 지휘합니다." },
+    { "fr": "SON", "en": "SOUND", "ko": "사운드" },
+    { "fr": "Général", "en": "Master", "ko": "전체" },
+    { "fr": "Musique", "en": "Music", "ko": "음악" },
+    { "fr": "Effets", "en": "Effects", "ko": "효과음" },
+    { "fr": "Couper le son", "en": "Mute", "ko": "음소거" },
+    { "fr": "RETOUR", "en": "BACK", "ko": "뒤로" },
+    { "fr": "OUI", "en": "YES", "ko": "예" },
+    { "fr": "NON", "en": "NO", "ko": "아니요" }
+  ]
+}

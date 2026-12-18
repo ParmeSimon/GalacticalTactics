@@ -57,8 +57,8 @@ namespace GalacticTactics.Core
                     result.Add(new SaveInfo
                     {
                         path = path,
-                        raceName = RaceCatalog.Get(player.raceId).Name,
-                        difficultyName = DifficultyCatalog.Get(s.difficulty).Name,
+                        raceName = RaceCatalog.Get(player.raceId).NameFr,
+                        difficultyName = DifficultyCatalog.Get(s.difficulty).NameFr,
                         gameTime = s.gameTime,
                         colonies = s.stars.Count(st => st.ownerId == player.id),
                         savedAt = DateTime.Parse(s.lastSavedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),

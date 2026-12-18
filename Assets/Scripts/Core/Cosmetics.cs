@@ -12,7 +12,12 @@ namespace GalacticTactics.Core
     /// <summary>Un cosmétique de la boutique : purement visuel, il ne change aucune règle du jeu.</summary>
     public class CosmeticDef
     {
-        public string Id, Name;
+        public string Id;
+        string name, palette;
+        /// <summary>Nom affiché, traduit. Cosmétiques de couleur : préfixe « Traînée {0} » et nom de la palette, traduits à part.</summary>
+        public string Name { get => palette == null ? Loc.T(name) : Loc.F(name, Loc.T(palette)); set => name = value; }
+        /// <summary>Nom de la palette (en français) qui remplit le {0} du nom.</summary>
+        internal string Palette { set => palette = value; }
         public CosmeticCategory Category;
         public Rarity Rarity;
         public Color Primary, Secondary;
@@ -50,13 +55,13 @@ namespace GalacticTactics.Core
             _ => 1600,
         };
 
-        public static string RarityName(Rarity r) => r switch
+        public static string RarityName(Rarity r) => Loc.T(r switch
         {
             Rarity.Commun => "Commun",
             Rarity.Rare => "Rare",
             Rarity.Epique => "Épique",
             _ => "Légendaire",
-        };
+        });
 
         public static Color RarityColor(Rarity r) => r switch
         {
@@ -66,7 +71,7 @@ namespace GalacticTactics.Core
             _ => new Color(1f, 0.78f, 0.3f),
         };
 
-        public static string CategoryName(CosmeticCategory c) => c switch
+        public static string CategoryName(CosmeticCategory c) => Loc.T(c switch
         {
             CosmeticCategory.Trail => "Traînée",
             CosmeticCategory.FleetTint => "Teinte de flotte",
@@ -75,7 +80,7 @@ namespace GalacticTactics.Core
             CosmeticCategory.Title => "Titre",
             CosmeticCategory.ShipSkin => "Skin de vaisseau",
             _ => "Skin de bâtiment",
-        };
+        });
 
         // ---------------- Catalogue ----------------
 
@@ -100,15 +105,15 @@ namespace GalacticTactics.Core
             ("nova", "Supernova", Rarity.Legendaire, new Color(1f, 0.95f, 0.9f), new Color(1f, 0.45f, 0.9f)),
         };
 
-        /// <summary>Catégories déclinées sur les palettes : clé de l'identifiant, préfixe du nom.</summary>
+        /// <summary>Catégories déclinées sur les palettes : clé de l'identifiant, format du nom ({0} : la palette).</summary>
         static readonly (CosmeticCategory category, string key, string prefix)[] ColorCategories =
         {
-            (CosmeticCategory.Trail, "trail", "Traînée"),
-            (CosmeticCategory.FleetTint, "fleet", "Flotte"),
-            (CosmeticCategory.Explosion, "explosion", "Explosion"),
-            (CosmeticCategory.Nebula, "nebula", "Nébuleuse"),
-            (CosmeticCategory.ShipSkin, "ship", "Coque"),
-            (CosmeticCategory.BuildingSkin, "building", "Façades"),
+            (CosmeticCategory.Trail, "trail", "Traînée {0}"),
+            (CosmeticCategory.FleetTint, "fleet", "Flotte {0}"),
+            (CosmeticCategory.Explosion, "explosion", "Explosion {0}"),
+            (CosmeticCategory.Nebula, "nebula", "Nébuleuse {0}"),
+            (CosmeticCategory.ShipSkin, "ship", "Coque {0}"),
+            (CosmeticCategory.BuildingSkin, "building", "Façades {0}"),
         };
 
         /// <summary>Chaque catégorie de couleur reprend 14 des 17 palettes (3 écartées, différentes d'une catégorie à l'autre).</summary>
@@ -149,7 +154,7 @@ namespace GalacticTactics.Core
                     var pal = Palettes[p];
                     list.Add(new CosmeticDef
                     {
-                        Id = key + "_" + pal.key, Name = prefix + " " + pal.name, Category = category, Rarity = pal.rarity,
+                        Id = key + "_" + pal.key, Name = prefix, Palette = pal.name, Category = category, Rarity = pal.rarity,
                         Primary = pal.primary, Secondary = pal.secondary,
                     });
                 }

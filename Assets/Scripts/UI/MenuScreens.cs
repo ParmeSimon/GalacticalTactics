@@ -47,15 +47,15 @@ namespace GalacticTactics.UI
 
             var latest = SaveSystem.Latest();
             var cont = UISkin.Button(frame.transform, latest != null
-                    ? $"CONTINUER\n<size=24><color=#{UIKit.Hex(UISkin.TextDim)}>{latest.raceName} — {GameConfig.Duration(latest.gameTime)}</color></size>"
-                    : "CONTINUER",
+                    ? Loc.T("CONTINUER") + $"\n<size=24><color=#{UIKit.Hex(UISkin.TextDim)}>{Loc.T(latest.raceName)} — {GameConfig.Duration(latest.gameTime)}</color></size>"
+                    : Loc.T("CONTINUER"),
                 () => app.LoadGame(latest.path), fontSize: UIMetrics.TextButton);
             cont.interactable = latest != null;
             UIKit.Size(cont, 100);
 
-            UIKit.Size(UISkin.Button(frame.transform, "NOUVELLE PARTIE", app.ShowNewGame, primary: true, fontSize: 36), 100);
-            UIKit.Size(UISkin.Button(frame.transform, "CHARGER UNE PARTIE", app.ShowLoad, fontSize: UIMetrics.TextButton), 100);
-            UIKit.Size(UISkin.Button(frame.transform, "TUTORIEL", app.ShowTutorial, fontSize: UIMetrics.TextButton), 100);
+            UIKit.Size(UISkin.Button(frame.transform, Loc.T("NOUVELLE PARTIE"), app.ShowNewGame, primary: true, fontSize: 36), 100);
+            UIKit.Size(UISkin.Button(frame.transform, Loc.T("CHARGER UNE PARTIE"), app.ShowLoad, fontSize: UIMetrics.TextButton), 100);
+            UIKit.Size(UISkin.Button(frame.transform, Loc.T("TUTORIEL"), app.ShowTutorial, fontSize: UIMetrics.TextButton), 100);
 
             var version = UISkin.Text(screen, UIKit.VersionText, 24, UISkin.TextDim, UISkin.FontBody, TextAnchor.LowerRight);
             UIKit.Place(version.rectTransform, new Vector2(1, 0), new Vector2(-30, 20), new Vector2(300, 34));
@@ -68,13 +68,13 @@ namespace GalacticTactics.UI
             UIKit.HLayout(bar, UIMetrics.TouchGap, 0, TextAnchor.MiddleRight);
             var auth = Auth.AuthService.Instance;
             bool signedIn = auth != null && auth.IsSignedIn;
-            string who = !signedIn ? "" : string.IsNullOrEmpty(auth.DisplayName) ? "Connecté" : $"Connecté : {auth.DisplayName}";
+            string who = !signedIn ? "" : string.IsNullOrEmpty(auth.DisplayName) ? Loc.T("Connecté") : Loc.F("Connecté : {0}", auth.DisplayName);
             var commanderTitle = Profile.Equipped(CosmeticCategory.Title);
             if (commanderTitle != null)
                 who += $"\n<color=#{UIKit.Hex(commanderTitle.Primary)}><b>{commanderTitle.Name}</b></color>";
             UIKit.Size(UISkin.Text(bar, who, UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBody, TextAnchor.MiddleRight), -1, -1, 1);
-            UIKit.Size(UISkin.Button(bar, "PARAMÈTRES", () => SettingsScreen.Open(screen), fontSize: 26, wings: false), -1, 220);
-            if (signedIn) UIKit.Size(UISkin.Button(bar, "DÉCONNEXION", auth.SignOut, fontSize: 26, wings: false), -1, 220);
+            UIKit.Size(UISkin.Button(bar, Loc.T("PARAMÈTRES"), () => SettingsScreen.Open(screen), fontSize: 26, wings: false), -1, 220);
+            if (signedIn) UIKit.Size(UISkin.Button(bar, Loc.T("DÉCONNEXION"), auth.SignOut, fontSize: 26, wings: false), -1, 220);
             return screen.gameObject;
         }
 
@@ -104,7 +104,7 @@ namespace GalacticTactics.UI
         public static GameObject Load(RectTransform root, GameApp app)
         {
             var screen = UIKit.Stretch(UIKit.NewRect(root, "Load"));
-            var panel = ModalPanel(screen, "CHARGER UNE PARTIE");
+            var panel = ModalPanel(screen, Loc.T("CHARGER UNE PARTIE"));
 
             var listArea = UIKit.NewRect(panel, "List");
             UIKit.Stretch(listArea, 60, 150, 60, 124);
@@ -112,7 +112,7 @@ namespace GalacticTactics.UI
 
             var saves = SaveSystem.List();
             if (saves.Count == 0)
-                UIKit.Size(UISkin.Text(list, "Aucune sauvegarde pour l'instant.", UIMetrics.TextBody, UISkin.TextDim, null, TextAnchor.MiddleCenter), 80);
+                UIKit.Size(UISkin.Text(list, Loc.T("Aucune sauvegarde pour l'instant."), UIMetrics.TextBody, UISkin.TextDim, null, TextAnchor.MiddleCenter), 80);
 
             foreach (var info in saves)
             {
@@ -122,18 +122,20 @@ namespace GalacticTactics.UI
                 var h = UIKit.HLayout(card, UIMetrics.TouchGap);
                 h.padding = new RectOffset(28, 14, 14, 14);
                 var local = item.savedAt.ToLocalTime();
-                var text = $"<b>{item.raceName.ToUpperInvariant()}</b>  —  {GameConfig.Duration(item.gameTime)} de jeu\n" +
-                           $"<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextDim)}>Difficulté {item.difficultyName.ToLowerInvariant()} • {item.colonies} colonie(s) • {local:dd/MM/yyyy HH:mm}</color></size>";
+                var details = Loc.F(item.colonies > 1 ? "Difficulté {0} • {1} colonies • {2:dd/MM/yyyy HH:mm}" : "Difficulté {0} • {1} colonie • {2:dd/MM/yyyy HH:mm}",
+                    Loc.T(item.difficultyName).ToLowerInvariant(), item.colonies, local);
+                var text = $"<b>{Loc.T(item.raceName).ToUpperInvariant()}</b>  —  " + Loc.F("{0} de jeu", GameConfig.Duration(item.gameTime)) + "\n" +
+                           $"<size={UIMetrics.TextMin}><color=#{UIKit.Hex(UISkin.TextDim)}>{details}</color></size>";
                 UIKit.Size(UISkin.Text(card.transform, text, 32, UISkin.TextSteel), -1, -1, 1);
-                UIKit.Size(UISkin.Button(card.transform, "CHARGER", () => app.LoadGame(item.path), true, 30, false), -1, 210);
-                UIKit.Size(UISkin.Button(card.transform, "SUPPRIMER", () =>
+                UIKit.Size(UISkin.Button(card.transform, Loc.T("CHARGER"), () => app.LoadGame(item.path), true, 30, false), -1, 210);
+                UIKit.Size(UISkin.Button(card.transform, Loc.T("SUPPRIMER"), () =>
                 {
                     SaveSystem.Delete(item.path);
                     app.ShowLoad();
                 }, false, 28, false), -1, 200);
             }
 
-            PlaceBottom(UISkin.Button(panel, "RETOUR", app.ShowHub, fontSize: UIMetrics.TextButton), 0, 100, 240);
+            PlaceBottom(UISkin.Button(panel, Loc.T("RETOUR"), app.ShowHub, fontSize: UIMetrics.TextButton), 0, 100, 240);
             return screen.gameObject;
         }
 
@@ -177,7 +179,7 @@ namespace GalacticTactics.UI
                 "• Fabrication : vitesse de construction des bâtiments et des unités.\n" +
                 "• Démographie : vitesse de croissance et nombre maximal d'habitants."),
             ("L'argent",
-                $"Votre argent de départ dépend de la difficulté ({GameConfig.Money(GameConfig.StartingMoney)} en Moyen).\n\n" +
+                "Votre argent de départ dépend de la difficulté ({0} en Moyen).\n\n" +
                 "Vos habitants paient des impôts en continu : plus ils sont nombreux, plus vous gagnez. Touchez « i » sur une planète pour régler ses impôts. Vos habitants ont besoin de logement, de nourriture, de santé et de sécurité : construisez les infrastructures, alimentez-les en énergie et donnez-leur des travailleurs. Impôts trop lourds ou besoins manquants font chuter le moral ; sous 20 %, c'est l'émeute et plus aucun impôt n'est perçu.\n\n" +
                 "Votre revenu net par minute est affiché en haut de l'écran."),
             ("Coloniser",
@@ -191,7 +193,7 @@ namespace GalacticTactics.UI
             int page = 0;
             Button prev = null, next = null;
             var screen = UIKit.Stretch(UIKit.NewRect(root, "Tutorial"));
-            var panel = ModalPanel(screen, "TUTORIEL");
+            var panel = ModalPanel(screen, Loc.T("TUTORIEL"));
 
             var counter = UISkin.Text(panel, "", UIMetrics.TextMin, UISkin.TextDim, UISkin.FontBold, TextAnchor.MiddleRight);
             UIKit.Place(counter.rectTransform, new Vector2(1, 1), new Vector2(-60, -36), new Vector2(200, 40));
@@ -201,10 +203,10 @@ namespace GalacticTactics.UI
             UIKit.Stretch(body.rectTransform, 80, 150, 80, 196);
             body.lineSpacing = 1.1f;
 
-            PlaceBottom(UISkin.Button(panel, "RETOUR", app.ShowHub, fontSize: UIMetrics.TextButton), 0, 100, 240);
-            prev = UISkin.Button(panel, "PRÉCÉDENT", () => { page--; Show(); }, fontSize: UIMetrics.TextButton);
+            PlaceBottom(UISkin.Button(panel, Loc.T("RETOUR"), app.ShowHub, fontSize: UIMetrics.TextButton), 0, 100, 240);
+            prev = UISkin.Button(panel, Loc.T("PRÉCÉDENT"), () => { page--; Show(); }, fontSize: UIMetrics.TextButton);
             PlaceBottom(prev, 1, -480, 260);
-            next = UISkin.Button(panel, "SUIVANT", () =>
+            next = UISkin.Button(panel, Loc.T("SUIVANT"), () =>
             {
                 if (page < TutorialPages.Length - 1) { page++; Show(); }
                 else app.ShowHub();
@@ -213,11 +215,12 @@ namespace GalacticTactics.UI
 
             void Show()
             {
-                title.text = TutorialPages[page].title.ToUpperInvariant();
-                body.text = TutorialPages[page].body;
+                title.text = Loc.T(TutorialPages[page].title).ToUpperInvariant();
+                // Seul paramètre des pages : l'argent de départ (page « L'argent »).
+                body.text = Loc.F(TutorialPages[page].body, GameConfig.Money(GameConfig.StartingMoney));
                 counter.text = $"{page + 1} / {TutorialPages.Length}";
                 prev.interactable = page > 0;
-                UIKit.SetLabel(next, page == TutorialPages.Length - 1 ? "TERMINER" : "SUIVANT");
+                UIKit.SetLabel(next, Loc.T(page == TutorialPages.Length - 1 ? "TERMINER" : "SUIVANT"));
             }
 
             Show();

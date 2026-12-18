@@ -33,6 +33,9 @@ namespace GalacticTactics.Core
         public bool IsStarVisible(StarData st) => st.ownerId == s.playerEmpireId || known.Contains(st.id);
         public bool IsFleetVisible(FleetData f) => visibleFleets.Contains(f.id);
 
+        /// <summary>Le radar de cette planète sert-il au joueur ? Les siennes, et celles de ses alliés qui les partagent.</summary>
+        public bool GivesRadar(StarData st) => st.ownerId == s.playerEmpireId || s.Empire(st.ownerId) is { relation: Relation.Alliance };
+
         public IEnumerable<(Vector2 pos, float r)> Sources => sources;
 
         /// <summary>Recalcule les radars. events == null : pas de notification (chargement de partie).</summary>
@@ -43,7 +46,7 @@ namespace GalacticTactics.Core
             int ownedHash = 17;
             foreach (var st in s.stars)
             {
-                if (st.ownerId != pid && s.Empire(st.ownerId) is not { relation: Relation.Alliance }) continue; // les alliés partagent leurs radars
+                if (!GivesRadar(st)) continue;
                 sources.Add((st.Position, GameConfig.Radar(s, st)));
                 ownedHash = ownedHash * 31 + st.id;
             }
@@ -65,7 +68,7 @@ namespace GalacticTactics.Core
                 {
                     s.knownStars.Add(st.id);
                     changed = true;
-                    if (events != null && st.ownerId != pid) events.Add($"Planète détectée : {st.name}.");
+                    if (events != null && st.ownerId != pid) events.Add(Loc.F("Planète détectée : {0}.", st.name));
                 }
             }
 
@@ -80,7 +83,7 @@ namespace GalacticTactics.Core
                 bool vis = f.ownerId == pid || (InRadar(f.Position) && !Equipment.IsStealthy(s.Empire(f.ownerId), f));
                 if (vis) Diplomacy.Meet(s, s.Empire(f.ownerId), events);
                 if (vis && visibleFleets.Add(f.id) && f.ownerId != pid && events != null)
-                    events.Add($"Vaisseau {s.Empire(f.ownerId).name} détecté près de {NearestOwned(f.Position)}.");
+                    events.Add(Loc.F("Vaisseau {0} détecté près de {1}.", Loc.T(s.Empire(f.ownerId).name), NearestOwned(f.Position)));
                 else if (!vis) visibleFleets.Remove(f.id);
             }
             visibleFleets.RemoveWhere(id => s.fleets.Find(f => f.id == id) == null);
@@ -113,7 +116,7 @@ namespace GalacticTactics.Core
                 float d = (st.Position - p).sqrMagnitude;
                 if (d < bd) { bd = d; best = st; }
             }
-            return best != null ? best.name : "vos frontières";
+            return best != null ? best.name : Loc.T("vos frontières");
         }
     }
 }

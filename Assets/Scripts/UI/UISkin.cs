@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GalacticTactics.Core;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -26,9 +27,14 @@ namespace GalacticTactics.UI
         }
 
         public static Sprite Sprite(string name) => Load<Sprite>("UI/" + name);
-        public static Font FontBold => Load<Font>("Fonts/Rajdhani-Bold") ?? UIKit.Font;
-        public static Font FontBody => Load<Font>("Fonts/Rajdhani-SemiBold") ?? UIKit.Font;
-        public static Font FontTitle => Load<Font>("Fonts/Cinzel") ?? UIKit.Font;
+
+        // Les polices du jeu n'ont pas de caractères coréens : en coréen, Noto Sans KR (qui couvre aussi le latin).
+        static bool Korean => Loc.Current == Language.Korean;
+        public static Font FontKorean => Load<Font>("Fonts/NotoSansKR-Medium");
+        public static Font FontKoreanBold => Load<Font>("Fonts/NotoSansKR-Bold");
+        public static Font FontBold => (Korean ? FontKoreanBold : Load<Font>("Fonts/Rajdhani-Bold")) ?? UIKit.Font;
+        public static Font FontBody => (Korean ? FontKorean : Load<Font>("Fonts/Rajdhani-SemiBold")) ?? UIKit.Font;
+        public static Font FontTitle => (Korean ? FontKoreanBold : Load<Font>("Fonts/Cinzel")) ?? UIKit.Font;
 
         public static readonly Color TextSteel = new(0.84f, 0.89f, 0.95f);
         public static readonly Color TextWarm = new(1f, 0.9f, 0.72f);

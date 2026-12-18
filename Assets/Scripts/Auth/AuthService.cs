@@ -5,6 +5,7 @@ using AppleAuth.Enums;
 using AppleAuth.Extensions;
 using AppleAuth.Interfaces;
 using AppleAuth.Native;
+using GalacticTactics.Core;
 using UnityEngine;
 
 namespace GalacticTactics.Auth
@@ -110,12 +111,12 @@ namespace GalacticTactics.Auth
                             LastIdentityToken = Encoding.UTF8.GetString(c.IdentityToken);
                         done(true, null);
                     }
-                    else done(false, "Réponse d'Apple inattendue.");
+                    else done(false, Loc.T("Réponse d'Apple inattendue."));
                 },
                 error =>
                 {
                     var code = error.GetAuthorizationErrorCode();
-                    done(false, code == AuthorizationErrorCode.Canceled ? null : "La connexion a échoué. Réessayez.");
+                    done(false, code == AuthorizationErrorCode.Canceled ? null : Loc.T("La connexion a échoué. Réessayez."));
                 });
         }
 
