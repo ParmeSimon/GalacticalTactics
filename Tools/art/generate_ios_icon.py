@@ -1,6 +1,6 @@
 """Rend l'icone iOS avec les lettres originales et une eclipse dans Blender.
 
-Usage : blender -b --python Tools\\art\\generate_ios_icon.py
+Usage : blender -b --python Tools\\art\\generate_ios_icon.py  (ancienne icône « éclipse », remplacée par icon_swap_planet.py)
 Apercu : blender -b --python Tools\\art\\generate_ios_icon.py -- <sortie.png> 512
 Sortie : Assets\\Icons\\app_icon_ios.png (1024 x 1024, RGB opaque).
 """
