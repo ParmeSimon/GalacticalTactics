@@ -39,7 +39,7 @@ def upscaled(fn, h, w, k):
 
 # ----------------------------------------------------------------- fond spatial
 
-def space_background(n, seed=11):
+def space_background(n, seed=11, include_planet=True):
     ys, xs = np.mgrid[0:n, 0:n].astype(np.float32) / n
 
     # Dégradé de base : bleu nuit profond.
@@ -86,7 +86,8 @@ def space_background(n, seed=11):
     tint = np.dstack([np.ones((n, n)), 0.95 + 0.05 * neb1, 0.9 + 0.15 * neb2])
     col += (fine + glow + spikes)[..., None] * tint * C(0.95, 0.95, 1.0)
 
-    col = hub_planet(col, xs, ys, n)
+    if include_planet:
+        col = hub_planet(col, xs, ys, n)
 
     # Vignettage.
     v = np.sqrt((xs - 0.5) ** 2 + (ys - 0.5) ** 2)
@@ -113,11 +114,11 @@ def euler_unity(x, y, z):
     return ry @ rx @ rz
 
 
-def hub_planet(col, xs, ys, n, cx=1.18, cy=1.22, R=0.62, spin=0.62):
+def hub_planet(col, xs, ys, n, cx=1.18, cy=1.22, R=0.62, spin=0.62, texture_dir=TEX):
     """La planète de l'accueil (HubDecor + shader Planet3D) : mêmes textures, même inclinaison,
     même éclairage (soleil à gauche), vue en grand bord dans le coin bas-droit."""
-    surf_img = np.asarray(Image.open(os.path.join(TEX, "hub_planete_surface.png")).convert("RGBA"), np.float32) / 255
-    cl_img = np.asarray(Image.open(os.path.join(TEX, "hub_planete_nuages.png")).convert("RGBA"), np.float32) / 255
+    surf_img = np.asarray(Image.open(os.path.join(texture_dir, "hub_planete_surface.png")).convert("RGBA"), np.float32) / 255
+    cl_img = np.asarray(Image.open(os.path.join(texture_dir, "hub_planete_nuages.png")).convert("RGBA"), np.float32) / 255
     th, tw = surf_img.shape[:2]
 
     # Repère de vue Unity : x à droite, y en haut, z vers la caméra.

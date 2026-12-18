@@ -2,10 +2,11 @@
 Icônes des vaisseaux (faction « joueur ») pour l'interface Unity : PNG 512 x 512 transparents.
 
 Lancement (depuis la racine du projet) :
-    blender -b -P Tools/art/blender_ship_icons.py -- [filtre] [faction] [echantillons]
+    blender -b -P Tools/art/blender_ship_icons.py -- [filtre] [faction] [echantillons] [taille] [dossier]
 - filtre (facultatif) : noms de types séparés par des virgules (ex. "chasseur,amiral") ; "tout" ou vide = tous ;
 - faction (facultatif) : joueur (défaut) ou ennemi (les icônes ennemies sont suffixées « _ennemi ») ;
 - echantillons (facultatif) : échantillons Cycles (défaut 96).
+- taille et dossier (facultatifs) : résolution carrée et dossier de sortie.
 Sortie : Assets/Resources/UI/vaisseau_<kind>.png
 """
 import os
@@ -22,7 +23,8 @@ ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 FILTER = [f for f in (ARGS[0].split(",") if ARGS and ARGS[0] not in ("", "tout") else []) if f]
 FACTION = ARGS[1] if len(ARGS) > 1 else "joueur"
 SAMPLES = int(ARGS[2]) if len(ARGS) > 2 else 96
-SIZE = 512
+SIZE = int(ARGS[3]) if len(ARGS) > 3 else 512
+OUT = os.path.abspath(ARGS[4]) if len(ARGS) > 4 else OUT
 
 # Vue 3/4 avant, légèrement au-dessus (vecteur vers la caméra, repère du vaisseau : +Y avant, +Z haut).
 VIEW = (-1.0, 1.3, 0.62)
