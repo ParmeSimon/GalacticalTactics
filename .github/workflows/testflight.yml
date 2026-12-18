@@ -2,13 +2,16 @@
 # posé sur main (un tag hors de main est refusé).
 #
 # 1. Unity (Linux, GameCI) exporte le projet Xcode avec TestBuild.IOS.
-# 2. Xcode (macOS) archive l'app, la signe automatiquement avec la clé API App Store Connect
-#    (certificat et profil gérés par Apple) et l'envoie sur App Store Connect, d'où elle part sur TestFlight.
+# 2. Xcode (macOS) archive l'app sans la signer ; le pipeline la signe avec le certificat de distribution et le
+#    profil App Store, puis l'envoie sur App Store Connect, d'où elle part sur TestFlight.
 #
 # Secrets du dépôt (Settings > Secrets and variables > Actions) :
 #   UNITY_LICENSE, UNITY_EMAIL, UNITY_PASSWORD  : licence Unity Personal (voir https://game.ci/docs/github/activation)
 #   APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID : clé API App Store Connect (Users and Access > Integrations)
-#   APP_STORE_CONNECT_API_KEY : contenu du fichier AuthKey_XXXX.p8 de cette clé (rôle Admin : il crée le certificat)
+#   APP_STORE_CONNECT_API_KEY : contenu du fichier AuthKey_XXXX.p8 de cette clé (envoi du build)
+#   IOS_DIST_CERT_P12, IOS_DIST_CERT_PASSWORD : certificat « Apple Distribution » + clé privée (.p12 en base64) et son
+#     mot de passe ; il expire au bout d'un an
+#   IOS_APPSTORE_PROFILE : profil de provisionnement « App Store Connect » de l'app (.mobileprovision en base64)
 name: TestFlight
 
 on:
@@ -83,13 +86,14 @@ jobs:
       - name: Projet Xcode
         run: tar -xzf ios-project.tar.gz
 
+      # Clé API App Store Connect, à l'endroit où altool la cherche (envoi du build).
       - name: Clé API App Store Connect
         env:
           API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
         run: |
-          KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
-          printf '%s' "$API_KEY" > "$KEY_PATH"
-          echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$API_KEY" > ~/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8
 
       # Chaque envoi doit avoir un numéro de build plus grand que le précédent. Le jeu n'utilise que le chiffrement
       # standard (HTTPS) : déclaré exempté, sinon chaque build attend une réponse manuelle dans App Store Connect.
@@ -99,6 +103,39 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" iOS/Info.plist \
             || /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" iOS/Info.plist
 
+      # Certificat de distribution dans un trousseau temporaire, profil App Store et ses droits (entitlements).
+      - name: Certificat et profil
+        env:
+          P12: ${{ secrets.IOS_DIST_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_APPSTORE_PROFILE }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(uuidgen)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Apple Distribution/ { print $2; exit }')
+          [ -n "$IDENTITY" ] || { echo "::error::Certificat Apple Distribution introuvable dans IOS_DIST_CERT_P12."; exit 1; }
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+          printf '%s' "$PROFILE" | base64 --decode > "$RUNNER_TEMP/AppStore.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/AppStore.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          echo "Profil : $(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/profile.plist")"
+          # Droits signés : ceux du profil, avec le trousseau limité à l'app (le profil autorise « équipe.* »).
+          /usr/libexec/PlistBuddy -x -c "Print :Entitlements" "$RUNNER_TEMP/profile.plist" > "$RUNNER_TEMP/entitlements.plist"
+          APP_ID=$(/usr/libexec/PlistBuddy -c "Print :application-identifier" "$RUNNER_TEMP/entitlements.plist")
+          /usr/libexec/PlistBuddy -c "Delete :keychain-access-groups" "$RUNNER_TEMP/entitlements.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :keychain-access-groups array" -c "Add :keychain-access-groups:0 string $APP_ID" "$RUNNER_TEMP/entitlements.plist"
+
+      # Archive sans signature : l'app est signée à l'étape suivante, avec une exigence de signature (designated
+      # requirement) fondée sur l'identifiant d'équipe. Celle que génère Xcode repose sur le nom du certificat,
+      # « Simon Parmé » : l'accent la rend invérifiable et Apple refuse le build (Invalid Signature).
       - name: Archive
         run: |
           xcodebuild archive \
@@ -107,68 +144,53 @@ jobs:
             -configuration Release \
             -destination "generic/platform=iOS" \
             -archivePath "$RUNNER_TEMP/GalacticalTactics.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "${{ secrets.APP_STORE_CONNECT_KEY_ID }}" \
-            -authenticationKeyIssuerID "${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}" \
-            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
 
-      # Deux exports de l'archive : d'abord une IPA locale, dont la signature est affichée (diagnostic en cas de refus
-      # d'Apple), puis l'envoi sur App Store Connect.
-      - name: Options d'export
+      - name: Signature et IPA
         run: |
-          for dest in export upload; do
-          cat > "$RUNNER_TEMP/ExportOptions-$dest.plist" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>$dest</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>teamID</key><string>$APPLE_TEAM_ID</string>
-          </dict>
-          </plist>
-          EOF
+          APP=$(ls -d "$RUNNER_TEMP"/GalacticalTactics.xcarchive/Products/Applications/*.app)
+          cp "$RUNNER_TEMP/AppStore.mobileprovision" "$APP/embedded.mobileprovision"
+          sign() { # binaire, identifiant, options en plus
+            local target="$1" id="$2"; shift 2
+            codesign --force --sign "$IDENTITY" --keychain "$KEYCHAIN" \
+              --requirements "=designated => identifier \"$id\" and anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\"" \
+              "$@" "$target"
+          }
+          # Les frameworks d'abord, l'app ensuite (sa signature couvre celles des frameworks).
+          for fw in "$APP"/Frameworks/*.framework; do
+            sign "$fw" "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$fw/Info.plist")"
           done
-
-      - name: Export de l'IPA
-        run: |
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/GalacticalTactics.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" \
-            -exportPath "$RUNNER_TEMP/ipa" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "${{ secrets.APP_STORE_CONNECT_KEY_ID }}" \
-            -authenticationKeyIssuerID "${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}"
-
-      # Certificat de chaque binaire (il doit être « Apple Distribution »), profil embarqué et vérification stricte.
-      - name: Signature de l'IPA (diagnostic)
-        run: |
-          mkdir -p "$RUNNER_TEMP/unzipped"
-          unzip -q "$RUNNER_TEMP"/ipa/*.ipa -d "$RUNNER_TEMP/unzipped"
-          APP=$(ls -d "$RUNNER_TEMP"/unzipped/Payload/*.app)
-          for bin in "$APP" "$APP"/Frameworks/*.framework; do
-            echo "=== $(basename "$bin")"
-            codesign -dvv "$bin" 2>&1 | grep -E "^(Authority|TeamIdentifier|Identifier|Signature)" || true
+          for lib in "$APP"/Frameworks/*.dylib; do
+            if [ -e "$lib" ]; then sign "$lib" "$(basename "$lib" .dylib)"; fi
           done
-          echo "=== Profil embarqué"
-          security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist" || true
-          /usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/profile.plist" || true
-          /usr/libexec/PlistBuddy -c "Print :Entitlements:get-task-allow" "$RUNNER_TEMP/profile.plist" || true
-          /usr/libexec/PlistBuddy -c "Print :ProvisionsAllDevices" "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo "ProvisionsAllDevices: absent"
-          echo "=== Vérification"
-          codesign --verify --deep --strict --verbose=2 "$APP" || true
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          sign "$APP" "$BUNDLE_ID" --entitlements "$RUNNER_TEMP/entitlements.plist" --generate-entitlement-der
 
+          # Même vérification qu'Apple : on s'arrête ici si la signature n'est pas valide.
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dvv "$APP" 2>&1 | grep -E "^(Authority|TeamIdentifier|Identifier)"
+
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry GalacticalTactics.ipa Payload)
+          echo "IPA=$RUNNER_TEMP/ipa/GalacticalTactics.ipa" >> "$GITHUB_ENV"
+
+      # altool, ou Transporter si cette version de Xcode ne l'a plus : même clé API dans les deux cas.
       - name: Envoi sur App Store Connect (TestFlight)
         run: |
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/GalacticalTactics.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" \
-            -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "${{ secrets.APP_STORE_CONNECT_KEY_ID }}" \
-            -authenticationKeyIssuerID "${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}"
+          if xcrun --find altool > /dev/null 2>&1; then
+            xcrun altool --upload-app --type ios --file "$IPA" \
+              --apiKey "${{ secrets.APP_STORE_CONNECT_KEY_ID }}" \
+              --apiIssuer "${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}"
+          else
+            xcrun iTMSTransporter -m upload -assetFile "$IPA" \
+              -apiKey "${{ secrets.APP_STORE_CONNECT_KEY_ID }}" \
+              -apiIssuer "${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}" -v informational
+          fi
+
+      - name: Nettoyage du trousseau
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
