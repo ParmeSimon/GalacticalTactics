@@ -114,23 +114,59 @@ jobs:
             CODE_SIGN_STYLE=Automatic \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
 
-      - name: Envoi sur App Store Connect (TestFlight)
+      # Deux exports de l'archive : d'abord une IPA locale, dont la signature est affichée (diagnostic en cas de refus
+      # d'Apple), puis l'envoi sur App Store Connect.
+      - name: Options d'export
         run: |
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          for dest in export upload; do
+          cat > "$RUNNER_TEMP/ExportOptions-$dest.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>$dest</string>
             <key>signingStyle</key><string>automatic</string>
             <key>teamID</key><string>$APPLE_TEAM_ID</string>
           </dict>
           </plist>
           EOF
+          done
+
+      - name: Export de l'IPA
+        run: |
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/GalacticalTactics.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" \
+            -exportPath "$RUNNER_TEMP/ipa" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "${{ secrets.APP_STORE_CONNECT_KEY_ID }}" \
+            -authenticationKeyIssuerID "${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}"
+
+      # Certificat de chaque binaire (il doit être « Apple Distribution »), profil embarqué et vérification stricte.
+      - name: Signature de l'IPA (diagnostic)
+        run: |
+          mkdir -p "$RUNNER_TEMP/unzipped"
+          unzip -q "$RUNNER_TEMP"/ipa/*.ipa -d "$RUNNER_TEMP/unzipped"
+          APP=$(ls -d "$RUNNER_TEMP"/unzipped/Payload/*.app)
+          for bin in "$APP" "$APP"/Frameworks/*.framework; do
+            echo "=== $(basename "$bin")"
+            codesign -dvv "$bin" 2>&1 | grep -E "^(Authority|TeamIdentifier|Identifier|Signature)" || true
+          done
+          echo "=== Profil embarqué"
+          security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/profile.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :Entitlements:get-task-allow" "$RUNNER_TEMP/profile.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :ProvisionsAllDevices" "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo "ProvisionsAllDevices: absent"
+          echo "=== Vérification"
+          codesign --verify --deep --strict --verbose=2 "$APP" || true
+
+      - name: Envoi sur App Store Connect (TestFlight)
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/GalacticalTactics.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" \
             -exportPath "$RUNNER_TEMP/export" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_PATH" \
